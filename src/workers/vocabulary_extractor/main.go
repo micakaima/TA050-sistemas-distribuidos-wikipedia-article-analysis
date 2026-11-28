@@ -71,6 +71,11 @@ func loadConfig() (vextractor.VocabularyExtractorConfig, error) {
 		return vextractor.VocabularyExtractorConfig{}, fmt.Errorf(errors.ConfigSetupError, "COLUMN_FILTER_AMOUNT")
 	}
 
+	heartbeatPort := os.Getenv("HEART_BEAT_PORT")
+	if heartbeatPort == "" {
+		return vextractor.VocabularyExtractorConfig{}, fmt.Errorf(errors.ConfigSetupError, "HEART_BEAT_PORT")
+	}
+
 	return vextractor.VocabularyExtractorConfig{
 		Id:                          id,
 		MomHost:                     momHost,
@@ -83,6 +88,7 @@ func loadConfig() (vextractor.VocabularyExtractorConfig, error) {
 		YearSplitterAmount:          yearSplitterAmount,
 		YearSplitterPrefix:          yearSplitterPrefix,
 		ColumnFilterAmount:          columnFilterAmount,
+		HeartbeatPort:               heartbeatPort,
 	}, nil
 }
 

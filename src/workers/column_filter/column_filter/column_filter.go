@@ -13,6 +13,7 @@ import (
 	article "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/raw_article"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/record"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
+	hc "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/health_checker/health_checker"
 )
 
 type Config struct {
@@ -24,6 +25,7 @@ type Config struct {
 	YearFilterPrefix          string
 	VocabularyExtractorAmount int
 	VocabularyExtractorPrefix string
+	HeartbeatPort             string
 }
 
 type ColumnFilterWorker struct {
@@ -34,6 +36,7 @@ type ColumnFilterWorker struct {
 	yearFilterPrefix          string
 	vocabularyExtractorAmount int
 	vocabularyExtractorPrefix string
+	heartbeatResponder        *hc.HeartbeatResponder
 }
 
 func New(config Config) (*ColumnFilterWorker, error) {
@@ -55,6 +58,13 @@ func New(config Config) (*ColumnFilterWorker, error) {
 		outputExchangeQ1ToQ2.Close()
 		return nil, err
 	}
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	if err != nil {
+		inputExchange.Close()
+		outputExchangeQ1ToQ2.Close()
+		outputExchangeQ3ToQ5.Close()
+		return nil, err
+	}
 	return &ColumnFilterWorker{
 		inputExchange:             inputExchange,
 		outputExchangeQ1ToQ2:      outputExchangeQ1ToQ2,
@@ -63,6 +73,7 @@ func New(config Config) (*ColumnFilterWorker, error) {
 		yearFilterPrefix:          config.YearFilterPrefix,
 		vocabularyExtractorAmount: config.VocabularyExtractorAmount,
 		vocabularyExtractorPrefix: config.VocabularyExtractorPrefix,
+		heartbeatResponder:        heartbeatResponder,
 	}, nil
 }
 
@@ -71,6 +82,8 @@ func (w *ColumnFilterWorker) Run() {
 	w.handleSignals(done)
 	defer close(done)
 	var wg sync.WaitGroup
+
+	w.heartbeatResponder.Start()
 
 	utils.SpawnWithWG(&wg, func() {
 		w.inputExchange.StartConsuming(func(msg middleware.Message, ack, nack func()) {
@@ -97,6 +110,7 @@ func (w *ColumnFilterWorker) handleSignals(done chan struct{}) {
 }
 
 func (w *ColumnFilterWorker) shutdown() {
+	w.heartbeatResponder.Stop()
 	if err := w.inputExchange.Close(); err != nil {
 		slog.Error("While closing input exchange", "err", err)
 	}

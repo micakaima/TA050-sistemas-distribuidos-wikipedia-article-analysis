@@ -58,7 +58,7 @@ func run() int {
 	}
 
 	if err := loadBalancer.Run(); err != nil {
-		slog.Error("Client stopped with error", "err", err)
+		slog.Error("Load Balancer stopped with error", "err", err)
 		return 1
 	}
 

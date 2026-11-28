@@ -11,6 +11,7 @@ import (
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
+	hc "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/health_checker/health_checker"
 )
 
 type Config struct {
@@ -21,6 +22,7 @@ type Config struct {
 	Q1AggregatorPrefix  string
 	Q1AggregatorAmount  int
 	YearFilterAmount    int
+	HeartbeatPort       string
 }
 
 type EnglishFilterWorker struct {
@@ -30,6 +32,7 @@ type EnglishFilterWorker struct {
 	yearFilterAmount   int
 	q1AggregatorAmount int
 	q1AggregatorPrefix string
+	heartbeatResponder *hc.HeartbeatResponder
 }
 
 func New(config Config) (*EnglishFilterWorker, error) {
@@ -45,6 +48,12 @@ func New(config Config) (*EnglishFilterWorker, error) {
 		inputExchange.Close()
 		return nil, err
 	}
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	if err != nil {
+		inputExchange.Close()
+		outputExchange.Close()
+		return nil, err
+	}
 	return &EnglishFilterWorker{
 		inputExchange:      inputExchange,
 		outputExchange:     outputExchange,
@@ -52,27 +61,39 @@ func New(config Config) (*EnglishFilterWorker, error) {
 		yearFilterAmount:   config.YearFilterAmount,
 		q1AggregatorAmount: config.Q1AggregatorAmount,
 		q1AggregatorPrefix: config.Q1AggregatorPrefix,
+		heartbeatResponder: heartbeatResponder,
 	}, nil
 }
 
 func (w *EnglishFilterWorker) Run() {
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
+	done := make(chan struct{})
+	w.handleSignals(done)
+	defer close(done)
 	var wg sync.WaitGroup
-	wg.Add(1)
 
-	go func() {
-		defer wg.Done()
+	w.heartbeatResponder.Start()
+
+	utils.SpawnWithWG(&wg, func() {
 		w.inputExchange.StartConsuming(func(msg middleware.Message, ack, nack func()) {
 			w.handleMessage(msg, ack, nack)
 		})
-	}()
-
-	<-signals
-	slog.Info("Graceful shutdown started...")
-	w.inputExchange.StopConsuming()
+	})
 	wg.Wait()
 	w.shutdown()
+}
+
+func (w *EnglishFilterWorker) handleSignals(done chan struct{}) {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		select {
+		case <-signals:
+			slog.Info("Graceful shutdown started...")
+			w.inputExchange.StopConsuming()
+		case <-done:
+			return
+		}
+	}()
 }
 
 func (w *EnglishFilterWorker) handleMessage(msg middleware.Message, ack, nack func()) {
@@ -124,6 +145,7 @@ func (w *EnglishFilterWorker) handleMessage(msg middleware.Message, ack, nack fu
 }
 
 func (w *EnglishFilterWorker) shutdown() {
+	w.heartbeatResponder.Stop()
 	if err := w.inputExchange.Close(); err != nil {
 		slog.Error("While closing input exchange", "err", err)
 	}

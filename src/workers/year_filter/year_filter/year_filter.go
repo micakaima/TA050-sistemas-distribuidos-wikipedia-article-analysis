@@ -12,6 +12,7 @@ import (
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
+	hc "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/health_checker/health_checker"
 )
 
 type Config struct {
@@ -25,6 +26,7 @@ type Config struct {
 	BioFilterPrefix     string
 	Year                int
 	ColumnFilterAmount  int
+	HeartbeatPort       string
 }
 
 type YearFilterWorker struct {
@@ -38,6 +40,7 @@ type YearFilterWorker struct {
 	englishFilterPrefix   string
 	bioFilterAmount       int
 	bioFilterPrefix       string
+	heartbeatResponder    *hc.HeartbeatResponder
 }
 
 func New(config Config) (*YearFilterWorker, error) {
@@ -62,6 +65,14 @@ func New(config Config) (*YearFilterWorker, error) {
 		return nil, err
 	}
 
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	if err != nil {
+		inputExchange.Close()
+		outputExchangeEnglish.Close()
+		outputExchangeBio.Close()
+		return nil, err
+	}
+
 	return &YearFilterWorker{
 		inputExchange:         inputExchange,
 		outputExchangeEnglish: outputExchangeEnglish,
@@ -73,27 +84,39 @@ func New(config Config) (*YearFilterWorker, error) {
 		englishFilterPrefix:   config.EnglishFilterPrefix,
 		bioFilterAmount:       config.BioFilterAmount,
 		bioFilterPrefix:       config.BioFilterPrefix,
+		heartbeatResponder:    heartbeatResponder,
 	}, nil
 }
 
 func (w *YearFilterWorker) Run() {
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
+	done := make(chan struct{})
+	w.handleSignals(done)
+	defer close(done)
 	var wg sync.WaitGroup
-	wg.Add(1)
 
-	go func() {
-		defer wg.Done()
+	w.heartbeatResponder.Start()
+
+	utils.SpawnWithWG(&wg, func() {
 		w.inputExchange.StartConsuming(func(msg middleware.Message, ack, nack func()) {
 			w.handleMessage(msg, ack, nack)
 		})
-	}()
-
-	<-signals
-	slog.Info("Graceful shutdown started...")
-	w.inputExchange.StopConsuming()
+	})
 	wg.Wait()
 	w.shutdown()
+}
+
+func (w *YearFilterWorker) handleSignals(done chan struct{}) {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		select {
+		case <-signals:
+			slog.Info("Graceful shutdown started...")
+			w.inputExchange.StopConsuming()
+		case <-done:
+			return
+		}
+	}()
 }
 
 func (w *YearFilterWorker) handleMessage(msg middleware.Message, ack, nack func()) {
@@ -204,6 +227,7 @@ func (w *YearFilterWorker) handleEOF(msg middleware.Message) error {
 }
 
 func (w *YearFilterWorker) shutdown() {
+	w.heartbeatResponder.Stop()
 	if err := w.inputExchange.Close(); err != nil {
 		slog.Error("While closing input exchange", "err", err)
 	}

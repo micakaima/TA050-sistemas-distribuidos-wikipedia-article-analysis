@@ -46,6 +46,11 @@ func loadConfig() (averager.OldArticlesAveragerConfig, error) {
 		return averager.OldArticlesAveragerConfig{}, fmt.Errorf(errors.ConfigSetupError, "YEAR_SPLITTER_AMOUNT")
 	}
 
+	heartbeatPort := os.Getenv("HEART_BEAT_PORT")
+	if heartbeatPort == "" {
+		return averager.OldArticlesAveragerConfig{}, fmt.Errorf(errors.ConfigSetupError, "HEART_BEAT_PORT")
+	}
+
 	return averager.OldArticlesAveragerConfig{
 		Id:                        id,
 		MomHost:                   momHost,
@@ -54,6 +59,7 @@ func loadConfig() (averager.OldArticlesAveragerConfig, error) {
 		AboveAverageFilterAmount:  aboveAverageFilterAmount,
 		AboveAverageFilterPrefix:  aboveAverageFilterPrefix,
 		YearSplitterAmount:        yearSplitterAmount,
+		HeartbeatPort:             heartbeatPort,
 	}, nil
 }
 

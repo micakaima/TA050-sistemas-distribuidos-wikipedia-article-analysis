@@ -68,6 +68,7 @@ func (balancer *LoadBalancer) Run() error {
 			if !balancer.running.Load() {
 				break
 			}
+			balancer.wg.Wait()
 			return err
 		}
 		slog.Info("Client connected...")
@@ -77,7 +78,6 @@ func (balancer *LoadBalancer) Run() error {
 		})
 	}
 
-	balancer.wg.Wait()
 	return nil
 }
 
@@ -97,13 +97,13 @@ func (balancer *LoadBalancer) handleSignals(done chan struct{}) {
 }
 
 func (balancer *LoadBalancer) handleClientRequest(clientConn net.Conn) {
+	defer clientConn.Close()
 	serverHost, serverPort := balancer.pickGateway()
 	if err := external.WriteRedirect(clientConn, serverHost, serverPort); err != nil {
 		slog.Debug("While writing Redirect message", "err", err)
 		return
 	}
 	slog.Info(fmt.Sprintf("Client redirected to %s", serverHost))
-	clientConn.Close()
 }
 
 func (balancer *LoadBalancer) pickGateway() (string, int) {

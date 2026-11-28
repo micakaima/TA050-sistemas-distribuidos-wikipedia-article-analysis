@@ -48,6 +48,11 @@ func loadConfig() (aggregator.SharedWordsAggregatorConfig, error) {
 		}
 	}
 
+	heartbeatPort := os.Getenv("HEART_BEAT_PORT")
+	if heartbeatPort == "" {
+		return aggregator.SharedWordsAggregatorConfig{}, fmt.Errorf(errors.ConfigSetupError, "HEART_BEAT_PORT")
+	}
+
 	return aggregator.SharedWordsAggregatorConfig{
 		Id:                          id,
 		MomHost:                     momHost,
@@ -56,6 +61,7 @@ func loadConfig() (aggregator.SharedWordsAggregatorConfig, error) {
 		Q3AggregatorPrefix:          q3AggregatorPrefix,
 		Q3AggregatorAmount:          q3AggregatorAmount,
 		VocabularyExtractorAmount:   vocabularyExtractorAmount,
+		HeartbeatPort:               heartbeatPort,
 	}, nil
 }
 

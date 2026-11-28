@@ -61,6 +61,11 @@ func loadConfig() (year_filter.Config, error) {
 		return year_filter.Config{}, fmt.Errorf("COLUMN_FILTER_AMOUNT environment variable is required and must be a number")
 	}
 
+	heartbeatPort := os.Getenv("HEART_BEAT_PORT")
+	if heartbeatPort == "" {
+		return year_filter.Config{}, errors.New("HEART_BEAT_PORT environment variable is required")
+	}
+
 	return year_filter.Config{
 		Id:                  id,
 		MomHost:             momHost,
@@ -72,6 +77,7 @@ func loadConfig() (year_filter.Config, error) {
 		BioFilterPrefix:     bioFilterPrefix,
 		Year:                year,
 		ColumnFilterAmount:  columnFilterAmount,
+		HeartbeatPort:       heartbeatPort,
 	}, nil
 }
 

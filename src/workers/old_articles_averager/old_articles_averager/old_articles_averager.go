@@ -10,6 +10,7 @@ import (
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
+	hc "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/health_checker/health_checker"
 )
 
 type OldArticlesAveragerConfig struct {
@@ -20,6 +21,7 @@ type OldArticlesAveragerConfig struct {
 	AboveAverageFilterAmount  int
 	AboveAverageFilterPrefix  string
 	YearSplitterAmount        int
+	HeartbeatPort             string
 }
 
 type OldArticlesAveragerWorker struct {
@@ -29,6 +31,7 @@ type OldArticlesAveragerWorker struct {
 	aboveAverageFilterAmount int
 	aboveAverageFilterPrefix string
 	yearSplitterAmount       int
+	heartbeatResponder       *hc.HeartbeatResponder
 }
 
 type ClientState struct {
@@ -52,6 +55,13 @@ func New(config OldArticlesAveragerConfig) (*OldArticlesAveragerWorker, error) {
 		return nil, err
 	}
 
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	if err != nil {
+		inputExchange.Close()
+		outputExchange.Close()
+		return nil, err
+	}
+
 	return &OldArticlesAveragerWorker{
 		inputExchange:            inputExchange,
 		outputExchange:           outputExchange,
@@ -59,6 +69,7 @@ func New(config OldArticlesAveragerConfig) (*OldArticlesAveragerWorker, error) {
 		aboveAverageFilterAmount: config.AboveAverageFilterAmount,
 		aboveAverageFilterPrefix: config.AboveAverageFilterPrefix,
 		yearSplitterAmount:       config.YearSplitterAmount,
+		heartbeatResponder:       heartbeatResponder,
 	}, nil
 }
 
@@ -67,6 +78,8 @@ func (w *OldArticlesAveragerWorker) Run() {
 	w.handleSignals(done)
 	defer close(done)
 	var wg sync.WaitGroup
+
+	w.heartbeatResponder.Start()
 
 	utils.SpawnWithWG(&wg, func() {
 		w.inputExchange.StartConsuming(func(msg middleware.Message, ack, nack func()) {
@@ -93,6 +106,7 @@ func (w *OldArticlesAveragerWorker) handleSignals(done chan struct{}) {
 }
 
 func (w *OldArticlesAveragerWorker) shutdown() {
+	w.heartbeatResponder.Stop()
 	if err := w.inputExchange.Close(); err != nil {
 		slog.Error("While closing input queue", "err", err)
 	}

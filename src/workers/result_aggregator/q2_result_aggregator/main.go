@@ -51,6 +51,11 @@ func loadConfig() (aggregator.Config[*qresults.ImageArticle], error) {
 		return aggregator.Config[*qresults.ImageArticle]{}, errors.New("GATEWAY_PREFIX environment variable is required")
 	}
 
+	heartbeatPort := os.Getenv("HEART_BEAT_PORT")
+	if heartbeatPort == "" {
+		return aggregator.Config[*qresults.ImageArticle]{}, errors.New("HEART_BEAT_PORT environment variable is required")
+	}
+
 	return aggregator.Config[*qresults.ImageArticle]{
 		Id:                  id,
 		MomHost:             momHost,
@@ -62,6 +67,7 @@ func loadConfig() (aggregator.Config[*qresults.ImageArticle], error) {
 		ExpectedMsgCode:     messages.Q2ResultCode,
 		ExpectedEOFs:        expectedEOFs,
 		GatewayPrefix:       gatewayPrefix,
+		HeartbeatPort:       heartbeatPort,
 		Handler:             &qresults.Q2Result{},
 	}, nil
 

@@ -14,6 +14,7 @@ import (
 	qresult "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/querys_results"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 	errors "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
+	hc "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/health_checker/health_checker"
 )
 
 type AboveAverageFilterConfig struct {
@@ -26,6 +27,7 @@ type AboveAverageFilterConfig struct {
 	AboveAverageFilterPrefixAverage string
 	YearSplitterAmount              int
 	BatchSize                       int
+	HeartbeatPort                   string
 }
 
 type AboveAverageFilterWorker struct {
@@ -38,6 +40,7 @@ type AboveAverageFilterWorker struct {
 	lock                 sync.Mutex
 	q5AggregatorPrefix   string
 	q5AggregatorAmount   int
+	heartbeatResponder   *hc.HeartbeatResponder
 }
 
 type ClientState struct {
@@ -70,6 +73,14 @@ func New(config AboveAverageFilterConfig) (*AboveAverageFilterWorker, error) {
 		averageInputExchange.Close()
 		return nil, err
 	}
+
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	if err != nil {
+		dataInputExchange.Close()
+		averageInputExchange.Close()
+		outputExchange.Close()
+		return nil, err
+	}
 	return &AboveAverageFilterWorker{
 		dataInputExchange:    dataInputExchange,
 		averageInputExchange: averageInputExchange,
@@ -80,6 +91,7 @@ func New(config AboveAverageFilterConfig) (*AboveAverageFilterWorker, error) {
 		lock:                 sync.Mutex{},
 		q5AggregatorPrefix:   config.Q5AggregatorPrefix,
 		q5AggregatorAmount:   config.Q5AggregatorAmount,
+		heartbeatResponder:   heartbeatResponder,
 	}, nil
 }
 
@@ -88,6 +100,8 @@ func (w *AboveAverageFilterWorker) Run() {
 	w.handleSignals(done)
 	defer close(done)
 	var wg sync.WaitGroup
+
+	w.heartbeatResponder.Start()
 
 	utils.SpawnWithWG(&wg, func() {
 		w.dataInputExchange.StartConsuming(func(msg middleware.Message, ack, nack func()) {
@@ -120,6 +134,7 @@ func (w *AboveAverageFilterWorker) handleSignals(done chan struct{}) {
 }
 
 func (w *AboveAverageFilterWorker) shutdown() {
+	w.heartbeatResponder.Stop()
 	if err := w.dataInputExchange.Close(); err != nil {
 		slog.Error("While closing data input exchange", "err", err)
 	}

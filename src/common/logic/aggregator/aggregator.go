@@ -13,6 +13,7 @@ import (
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
 	qresults "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/querys_results"
 	utils "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
+	hc "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/health_checker/health_checker"
 )
 
 type Config[T generic.SerializableMessage] struct {
@@ -27,6 +28,7 @@ type Config[T generic.SerializableMessage] struct {
 	ExpectedEOFs        int
 	Handler             qresults.QueryResultHandler[T]
 	GatewayPrefix       string
+	HeartbeatPort       string
 }
 
 type Aggregator[T generic.SerializableMessage] struct {
@@ -40,9 +42,10 @@ type Aggregator[T generic.SerializableMessage] struct {
 	handler         qresults.QueryResultHandler[T]
 	gatewayPrefix   string
 
-	mu           sync.Mutex
-	eofsReceived map[uint64]int
-	clientDone   map[uint64]bool
+	mu                 sync.Mutex
+	eofsReceived       map[uint64]int
+	clientDone         map[uint64]bool
+	heartbeatResponder *hc.HeartbeatResponder
 }
 
 func New[T generic.SerializableMessage](config Config[T]) (*Aggregator[T], error) {
@@ -60,29 +63,39 @@ func New[T generic.SerializableMessage](config Config[T]) (*Aggregator[T], error
 		return nil, err
 	}
 
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	if err != nil {
+		inputExchange.Close()
+		outputExchange.Close()
+		return nil, err
+	}
+
 	expectedEOFs := config.ExpectedEOFs
 	if expectedEOFs <= 0 {
 		expectedEOFs = 1
 	}
 
 	return &Aggregator[T]{
-		id:              config.Id,
-		inputExchange:   inputExchange,
-		outputExchange:  outputExchange,
-		storage:         NewStorage(config.StorageName, config.StorageDir),
-		queryCode:       config.QueryCode,
-		expectedMsgCode: config.ExpectedMsgCode,
-		expectedEOFs:    expectedEOFs,
-		handler:         config.Handler,
-		gatewayPrefix:   config.GatewayPrefix,
-		eofsReceived:    make(map[uint64]int),
-		clientDone:      make(map[uint64]bool),
+		id:                 config.Id,
+		inputExchange:      inputExchange,
+		outputExchange:     outputExchange,
+		storage:            NewStorage(config.StorageName, config.StorageDir),
+		queryCode:          config.QueryCode,
+		expectedMsgCode:    config.ExpectedMsgCode,
+		expectedEOFs:       expectedEOFs,
+		handler:            config.Handler,
+		gatewayPrefix:      config.GatewayPrefix,
+		eofsReceived:       make(map[uint64]int),
+		clientDone:         make(map[uint64]bool),
+		heartbeatResponder: heartbeatResponder,
 	}, nil
 }
 
 func (w *Aggregator[T]) Run() {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
+
+	w.heartbeatResponder.Start()
 
 	var waitGroup sync.WaitGroup
 	utils.SpawnWithWG(&waitGroup, func() {
@@ -100,6 +113,7 @@ func (w *Aggregator[T]) Run() {
 }
 
 func (w *Aggregator[T]) shutdown() {
+	w.heartbeatResponder.Stop()
 	if err := w.inputExchange.Close(); err != nil {
 		slog.Error("While closing input exchange", "err", err)
 	}

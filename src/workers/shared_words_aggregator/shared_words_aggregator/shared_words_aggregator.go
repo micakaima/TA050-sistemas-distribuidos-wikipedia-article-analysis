@@ -11,6 +11,7 @@ import (
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
 	qresults "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/querys_results"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
+	hc "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/health_checker/health_checker"
 )
 
 type SharedWordsAggregatorConfig struct {
@@ -21,6 +22,7 @@ type SharedWordsAggregatorConfig struct {
 	Q3AggregatorPrefix          string
 	Q3AggregatorAmount          int
 	VocabularyExtractorAmount   int
+	HeartbeatPort               string
 }
 
 type SharedWordsAggregatorWorker struct {
@@ -32,6 +34,7 @@ type SharedWordsAggregatorWorker struct {
 	vocabularyExtractorAmount int
 	q3AggregatorPrefix        string
 	q3AggregatorAmount        int
+	heartbeatResponder        *hc.HeartbeatResponder
 }
 
 // ClientState guarda, por palabra, el set de idiomas (en/fr) en los que fue vista.
@@ -54,6 +57,13 @@ func New(config SharedWordsAggregatorConfig) (*SharedWordsAggregatorWorker, erro
 		return nil, err
 	}
 
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	if err != nil {
+		inputExchange.Close()
+		outputExchange.Close()
+		return nil, err
+	}
+
 	return &SharedWordsAggregatorWorker{
 		inputExchange:             inputExchange,
 		outputExchange:            outputExchange,
@@ -63,6 +73,7 @@ func New(config SharedWordsAggregatorConfig) (*SharedWordsAggregatorWorker, erro
 		vocabularyExtractorAmount: config.VocabularyExtractorAmount,
 		q3AggregatorPrefix:        config.Q3AggregatorPrefix,
 		q3AggregatorAmount:        config.Q3AggregatorAmount,
+		heartbeatResponder:        heartbeatResponder,
 	}, nil
 }
 
@@ -71,6 +82,8 @@ func (w *SharedWordsAggregatorWorker) Run() {
 	w.handleSignals(done)
 	defer close(done)
 	var wg sync.WaitGroup
+
+	w.heartbeatResponder.Start()
 
 	utils.SpawnWithWG(&wg, func() {
 		w.inputExchange.StartConsuming(func(msg middleware.Message, ack, nack func()) {
@@ -97,6 +110,7 @@ func (w *SharedWordsAggregatorWorker) handleSignals(done chan struct{}) {
 }
 
 func (w *SharedWordsAggregatorWorker) shutdown() {
+	w.heartbeatResponder.Stop()
 	if err := w.inputExchange.Close(); err != nil {
 		slog.Error("While closing input exchange", "err", err)
 	}

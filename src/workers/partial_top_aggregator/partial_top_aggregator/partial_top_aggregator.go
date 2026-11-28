@@ -12,6 +12,7 @@ import (
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
 	qresults "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/querys_results"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
+	hc "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/health_checker/health_checker"
 )
 
 const topWordsAmount = 20
@@ -24,6 +25,7 @@ type PartialTopAggregatorConfig struct {
 	Q4AggregatorPrefix         string
 	Q4AggregatorAmount         int
 	VocabularyExtractorAmount  int
+	HeartbeatPort              string
 }
 
 type PartialTopAggregatorWorker struct {
@@ -35,6 +37,7 @@ type PartialTopAggregatorWorker struct {
 	vocabularyExtractorAmount int
 	q4AggregatorPrefix        string
 	q4AggregatorAmount        int
+	heartbeatResponder        *hc.HeartbeatResponder
 }
 
 func New(config PartialTopAggregatorConfig) (*PartialTopAggregatorWorker, error) {
@@ -52,6 +55,13 @@ func New(config PartialTopAggregatorConfig) (*PartialTopAggregatorWorker, error)
 		return nil, err
 	}
 
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	if err != nil {
+		inputExchange.Close()
+		outputExchange.Close()
+		return nil, err
+	}
+
 	return &PartialTopAggregatorWorker{
 		inputExchange:             inputExchange,
 		outputExchange:            outputExchange,
@@ -61,6 +71,7 @@ func New(config PartialTopAggregatorConfig) (*PartialTopAggregatorWorker, error)
 		vocabularyExtractorAmount: config.VocabularyExtractorAmount,
 		q4AggregatorPrefix:        config.Q4AggregatorPrefix,
 		q4AggregatorAmount:        config.Q4AggregatorAmount,
+		heartbeatResponder:        heartbeatResponder,
 	}, nil
 }
 
@@ -69,6 +80,8 @@ func (w *PartialTopAggregatorWorker) Run() {
 	w.handleSignals(done)
 	defer close(done)
 	var wg sync.WaitGroup
+
+	w.heartbeatResponder.Start()
 
 	utils.SpawnWithWG(&wg, func() {
 		w.inputExchange.StartConsuming(func(msg middleware.Message, ack, nack func()) {
@@ -95,6 +108,7 @@ func (w *PartialTopAggregatorWorker) handleSignals(done chan struct{}) {
 }
 
 func (w *PartialTopAggregatorWorker) shutdown() {
+	w.heartbeatResponder.Stop()
 	if err := w.inputExchange.Close(); err != nil {
 		slog.Error("While closing input exchange", "err", err)
 	}

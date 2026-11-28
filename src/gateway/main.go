@@ -55,6 +55,11 @@ func loadConfig() (gateway.GatewayConfig, error) {
 		return gateway.GatewayConfig{}, fmt.Errorf(gateway.ConfigSetupError, "GATEWAY_PREFIX")
 	}
 
+	heartbeatPort := os.Getenv("HEART_BEAT_PORT")
+	if heartbeatPort == "" {
+		return gateway.GatewayConfig{}, fmt.Errorf(gateway.ConfigSetupError, "HEART_BEAT_PORT")
+	}
+
 	return gateway.GatewayConfig{
 		Id:                 id,
 		ServerHost:         serverHost,
@@ -64,6 +69,7 @@ func loadConfig() (gateway.GatewayConfig, error) {
 		MomHost:            momHost,
 		MomPort:            momPort,
 		GatewayPrefix:      gatewayPrefix,
+		HeartbeatPort:      heartbeatPort,
 		ExpectedQueries:    5,
 	}, nil
 

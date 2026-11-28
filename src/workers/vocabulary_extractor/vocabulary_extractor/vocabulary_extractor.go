@@ -12,6 +12,7 @@ import (
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
+	hc "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/health_checker/health_checker"
 
 	"github.com/bbalet/stopwords"
 )
@@ -30,6 +31,7 @@ type VocabularyExtractorConfig struct {
 	YearSplitterAmount          int
 	YearSplitterPrefix          string
 	ColumnFilterAmount          int
+	HeartbeatPort               string
 }
 
 type VocabularyExtractorWorker struct {
@@ -45,6 +47,7 @@ type VocabularyExtractorWorker struct {
 	yearSplitterAmount          int
 	yearSplitterPrefix          string
 	columnFilterAmount          int
+	heartbeatResponder          *hc.HeartbeatResponder
 }
 
 func New(config VocabularyExtractorConfig) (*VocabularyExtractorWorker, error) {
@@ -74,6 +77,15 @@ func New(config VocabularyExtractorConfig) (*VocabularyExtractorWorker, error) {
 		outputExchangeQ4.Close()
 		return nil, err
 	}
+
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	if err != nil {
+		inputExchange.Close()
+		outputExchangeQ3.Close()
+		outputExchangeQ4.Close()
+		outputExchangeQ5.Close()
+		return nil, err
+	}
 	return &VocabularyExtractorWorker{
 		inputExchange:               inputExchange,
 		outputExchangeQ3:            outputExchangeQ3,
@@ -87,6 +99,7 @@ func New(config VocabularyExtractorConfig) (*VocabularyExtractorWorker, error) {
 		yearSplitterAmount:          config.YearSplitterAmount,
 		yearSplitterPrefix:          config.YearSplitterPrefix,
 		columnFilterAmount:          config.ColumnFilterAmount,
+		heartbeatResponder:          heartbeatResponder,
 	}, nil
 }
 
@@ -95,6 +108,8 @@ func (w *VocabularyExtractorWorker) Run() {
 	w.handleSignals(done)
 	defer close(done)
 	var wg sync.WaitGroup
+
+	w.heartbeatResponder.Start()
 
 	utils.SpawnWithWG(&wg, func() {
 		w.inputExchange.StartConsuming(func(msg middleware.Message, ack, nack func()) {
@@ -121,6 +136,7 @@ func (w *VocabularyExtractorWorker) handleSignals(done chan struct{}) {
 }
 
 func (w *VocabularyExtractorWorker) shutdown() {
+	w.heartbeatResponder.Stop()
 	if err := w.inputExchange.Close(); err != nil {
 		slog.Error("While closing input exchange", "err", err)
 	}

@@ -48,6 +48,11 @@ func loadConfig() (aggregator.PartialTopAggregatorConfig, error) {
 		}
 	}
 
+	heartbeatPort := os.Getenv("HEART_BEAT_PORT")
+	if heartbeatPort == "" {
+		return aggregator.PartialTopAggregatorConfig{}, fmt.Errorf(errors.ConfigSetupError, "HEART_BEAT_PORT")
+	}
+
 	return aggregator.PartialTopAggregatorConfig{
 		Id:                         id,
 		MomHost:                    momHost,
@@ -56,6 +61,7 @@ func loadConfig() (aggregator.PartialTopAggregatorConfig, error) {
 		Q4AggregatorPrefix:         q4AggregatorPrefix,
 		Q4AggregatorAmount:         q4AggregatorAmount,
 		VocabularyExtractorAmount:  vocabularyExtractorAmount,
+		HeartbeatPort:              heartbeatPort,
 	}, nil
 }
 

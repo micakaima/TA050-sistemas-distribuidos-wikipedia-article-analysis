@@ -19,6 +19,7 @@ import (
 	qresult "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/querys_results"
 	article "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/raw_article"
 	utils "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
+	hc "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/health_checker/health_checker"
 )
 
 type GatewayConfig struct {
@@ -31,6 +32,7 @@ type GatewayConfig struct {
 	MomPort            int
 	GatewayPrefix      string
 	ExpectedQueries    int
+	HeartbeatPort      string
 }
 
 type Gateway struct {
@@ -44,6 +46,7 @@ type Gateway struct {
 	expectedQueries      int
 	wg                   sync.WaitGroup
 	running              atomic.Bool
+	heartbeatResponder   *hc.HeartbeatResponder
 }
 
 func NewGateway(config GatewayConfig) (*Gateway, error) {
@@ -68,6 +71,13 @@ func NewGateway(config GatewayConfig) (*Gateway, error) {
 		return nil, err
 	}
 
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	if err != nil {
+		columnFilterExchange.Close()
+		outputExchange.Close()
+		listener.Close()
+		return nil, err
+	}
 	gateway := &Gateway{
 		id:                   config.Id,
 		registry:             clientregistry.NewClientRegistry(),
@@ -77,6 +87,7 @@ func NewGateway(config GatewayConfig) (*Gateway, error) {
 		outputExchange:       outputExchange,
 		listener:             listener,
 		expectedQueries:      config.ExpectedQueries,
+		heartbeatResponder:   heartbeatResponder,
 	}
 	gateway.running.Store(true)
 	return gateway, nil
@@ -87,6 +98,8 @@ func (gateway *Gateway) Run() error {
 	done := make(chan struct{})
 	gateway.handleSignals(done)
 	defer close(done)
+
+	gateway.heartbeatResponder.Start()
 
 	utils.SpawnWithWG(&gateway.wg, func() {
 		gateway.outputExchange.StartConsuming(func(msg middleware.Message, ack func(), nack func()) {
@@ -100,6 +113,7 @@ func (gateway *Gateway) Run() error {
 			if !gateway.running.Load() {
 				break
 			}
+			gateway.handleShutdown()
 			return err
 		}
 		slog.Info("Client connected...")
@@ -124,6 +138,7 @@ func (gateway *Gateway) handleSignals(done chan struct{}) {
 		case <-signals:
 			slog.Info("SIGTERM signal received")
 			gateway.running.Store(false)
+			gateway.heartbeatResponder.Stop()
 			gateway.listener.Close()
 		case <-done:
 			return
@@ -140,6 +155,7 @@ func (gateway *Gateway) handleShutdown() {
 			}
 		}
 	})
+	gateway.heartbeatResponder.Stop()
 	gateway.wg.Wait()
 	if err := gateway.columnFilterExchange.Close(); err != nil {
 		slog.Debug("While closing column filter exchange")
@@ -268,11 +284,11 @@ func (gateway *Gateway) handleQueryResult(msg middleware.Message, clientState cl
 	if err != nil {
 		slog.Debug("While reading from output exchange", "err", err)
 		nack()
-		gateway.outputExchange.StopConsuming()
 		return
 	}
 	if err := external.WriteQueryResult(clientState.Conn, *queryResult); err != nil {
 		slog.Debug("While writing QueryResult message", "err", err)
+		nack()
 		return
 	}
 	slog.Info("[GATEWAY] Delivering query result to client", "client", msg.ClientID, "query", queryResult.QueryCode)

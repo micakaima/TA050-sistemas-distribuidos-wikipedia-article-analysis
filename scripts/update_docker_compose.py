@@ -69,6 +69,7 @@ def generate_column_filter_containers(docker_compose, config):
                 "YEAR_FILTER_PREFIX=2020_candidates",
                 f"VOCABULARY_EXTRACTOR_AMOUNT={config["cant_vocabulary_extractors"]}",
                 "VOCABULARY_EXTRACTOR_PREFIX=raw_abstracts",
+                f"HEART_BEAT_PORT={config["heartbeat_port"]}",
             ]
         }
 
@@ -95,7 +96,8 @@ def generate_year_filter_containers(docker_compose, config):
                 f"BIO_FILTER_AMOUNT={config["cant_bio_filters"]}",
                 "BIO_FILTER_PREFIX=bio_candidates",
                 "YEAR=2020",
-                f"COLUMN_FILTER_AMOUNT={config["cant_column_filters"]}"
+                f"COLUMN_FILTER_AMOUNT={config["cant_column_filters"]}",
+                f"HEART_BEAT_PORT={config["heartbeat_port"]}",
             ]
         }
 
@@ -117,7 +119,8 @@ def generate_english_filter_containers(docker_compose, config):
                 "ENGLISH_FILTER_PREFIX=en_candidates",
                 "Q1_AGGREGATOR_PREFIX=q1_results",
                 f"Q1_AGGREGATOR_AMOUNT={config['cant_q1_aggregators']}",
-                f"YEAR_FILTER_AMOUNT={config['cant_year_filters']}"
+                f"YEAR_FILTER_AMOUNT={config['cant_year_filters']}",
+                f"HEART_BEAT_PORT={config["heartbeat_port"]}",
             ]
         }
 
@@ -139,7 +142,8 @@ def generate_bio_filter_containers(docker_compose, config):
                 "BIO_FILTER_PREFIX=bio_candidates",
                 f"IMAGE_DOWNLOADER_AMOUNT={config['cant_image_downloaders']}",
                 "IMAGE_DOWNLOADER_PREFIX=biography_metadata",
-                f"YEAR_FILTER_AMOUNT={config['cant_year_filters']}"
+                f"YEAR_FILTER_AMOUNT={config['cant_year_filters']}",
+                f"HEART_BEAT_PORT={config["heartbeat_port"]}",
             ]
         }
 
@@ -168,7 +172,8 @@ def generate_image_downloader_containers(docker_compose, config):
                 f"CLIENT_TIMEOUT={config['client_timeout']}",
                 f"USER_AGENT={config['user_agent']}_{i}",
                 f"TIME_LIMIT={config['time_limit']}",
-                f"STORAGE_DIR={config['storage_dir']}"
+                f"STORAGE_DIR={config['storage_dir']}",
+                f"HEART_BEAT_PORT={config["heartbeat_port"]}",
             ]
         }
 
@@ -200,7 +205,8 @@ def generate_vocabulary_extractor_containers(docker_compose, config):
                 "PARTIAL_TOP_AGGREGATOR_PREFIX=partial_top_candidates",
                 f"YEAR_SPLITTER_AMOUNT={config['cant_year_splitters']}",
                 "YEAR_SPLITTER_PREFIX=year_splitter",
-                f"COLUMN_FILTER_AMOUNT={config['cant_column_filters']}"
+                f"COLUMN_FILTER_AMOUNT={config['cant_column_filters']}",
+                f"HEART_BEAT_PORT={config["heartbeat_port"]}",
             ]
         }
 
@@ -224,7 +230,8 @@ def generate_above_average_filter_containers(docker_compose, config):
                 "MOM_PORT=5672",
                 "Q5_AGGREGATOR_PREFIX=q5_results",
                 f"Q5_AGGREGATOR_AMOUNT={config['cant_q5_aggregators']}",
-                f"BATCH_SIZE={config['above_average_filter_batch_size']}"
+                f"BATCH_SIZE={config['above_average_filter_batch_size']}",
+                f"HEART_BEAT_PORT={config["heartbeat_port"]}",
             ]
         }
 
@@ -247,6 +254,7 @@ def generate_old_articles_averager_containers(docker_compose, config):
                 f"YEAR_SPLITTER_AMOUNT={config['cant_year_splitters']}",
                 "MOM_HOST=rabbitmq",
                 "MOM_PORT=5672",
+                f"HEART_BEAT_PORT={config["heartbeat_port"]}",
             ]
         }
 
@@ -268,7 +276,8 @@ def generate_shared_words_aggregator_containers(docker_compose, config):
                 f"Q3_AGGREGATOR_AMOUNT={config['cant_q3_aggregators']}",
                 "MOM_HOST=rabbitmq",
                 "MOM_PORT=5672",
-                f"VOCABULARY_EXTRACTOR_AMOUNT={config['cant_vocabulary_extractors']}"
+                f"VOCABULARY_EXTRACTOR_AMOUNT={config['cant_vocabulary_extractors']}",
+                f"HEART_BEAT_PORT={config["heartbeat_port"]}",
             ]
         }
 
@@ -290,7 +299,8 @@ def generate_partial_top_aggregator_containers(docker_compose, config):
                 f"Q4_AGGREGATOR_AMOUNT={config['cant_q4_aggregators']}",
                 "MOM_HOST=rabbitmq",
                 "MOM_PORT=5672",
-                f"VOCABULARY_EXTRACTOR_AMOUNT={config['cant_vocabulary_extractors']}"
+                f"VOCABULARY_EXTRACTOR_AMOUNT={config['cant_vocabulary_extractors']}",
+                f"HEART_BEAT_PORT={config["heartbeat_port"]}",
             ]
         }
 
@@ -306,7 +316,8 @@ def generate_result_aggregators(docker_compose, config):
                 "MOM_PORT=5672",
                 f"INPUT_EXCHANGE_PREFIX={input_exchange_prefix}",
                 "STORAGE_DIR=/app/storage",
-                "GATEWAY_PREFIX=gateway"
+                "GATEWAY_PREFIX=gateway",
+                f"HEART_BEAT_PORT={config["heartbeat_port"]}",
             ]
             if i == 1:
                 environment_vars.append(f"ENGLISH_FILTER_AMOUNT={config['cant_english_filters']}")
@@ -355,7 +366,8 @@ def generate_year_splitter_containers(docker_compose, config):
                 "MOM_HOST=rabbitmq",
                 "MOM_PORT=5672",
                 "INPUT_QUEUE=word_count",
-                f"VOCABULARY_EXTRACTOR_AMOUNT={config["cant_vocabulary_extractors"]}"
+                f"VOCABULARY_EXTRACTOR_AMOUNT={config["cant_vocabulary_extractors"]}",
+                f"HEART_BEAT_PORT={config["heartbeat_port"]}",
             ]
         }
 
@@ -382,7 +394,36 @@ def generate_gateway_containers(docker_compose, config):
                 "MOM_PORT=5672",
                 f"COLUMN_FILTER_AMOUNT={config["cant_column_filters"]}",
                 "COLUMN_FILTER_PREFIX=raw_articles",
-                "GATEWAY_PREFIX=gateway"
+                "GATEWAY_PREFIX=gateway",
+                f"HEART_BEAT_PORT={config["heartbeat_port"]}",
+            ]
+        }
+
+def generate_health_checker_containers(docker_compose, config):
+    monitored_types = config["monitored_types"]
+    target_containers = []
+    for service_name, service_def in docker_compose["services"].items():
+        if any(service_name.startswith(f"{node_type}_") for node_type in monitored_types):
+            target_containers.append(service_def.get("container_name", service_name))
+    monitored_nodes_str = ",".join(target_containers)
+    for i in range(config["cant_health_checkers"]):
+        container_name = f"health_checker_{i}"
+        docker_compose["services"][container_name] = {
+            "build": {
+                "context": ".",
+                "dockerfile": "src/health_checker/Dockerfile",
+            },
+            "container_name": container_name,
+            "environment": [
+                f"ID={i}",
+                f"MONITORED_NODES={monitored_nodes_str}",
+                "HEALTH_CHECKER_PREFIX=health_checker",
+                f"HEALTH_CHECKER_AMOUNT={config["cant_health_checkers"]}",
+                f"ELECTION_PORT={config["election_port"]}",
+                f"HEART_BEAT_PORT={config["heartbeat_port"]}",
+            ],
+            "volumes": [
+                "/var/run/docker.sock:/var/run/docker.sock",
             ]
         }
 
@@ -454,6 +495,7 @@ def main():
     generate_image_downloader_containers(docker_compose, config)
     generate_partial_top_aggregator_containers(docker_compose, config)
     generate_result_aggregators(docker_compose, config)
+    generate_health_checker_containers(docker_compose, config)
 
     with open(config["output_filename"], "w") as f:
         yaml.dump(docker_compose, f, indent=True, sort_keys=False)

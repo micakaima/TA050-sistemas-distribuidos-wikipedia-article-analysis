@@ -45,6 +45,11 @@ func loadConfig() (english_filter.Config, error) {
 		return english_filter.Config{}, errors.New("YEAR_FILTER_AMOUNT environment variable is required and must be a number")
 	}
 
+	heartbeatPort := os.Getenv("HEART_BEAT_PORT")
+	if heartbeatPort == "" {
+		return english_filter.Config{}, errors.New("HEART_BEAT_PORT environment variable is required")
+	}
+
 	return english_filter.Config{
 		Id:                  id,
 		MomHost:             momHost,
@@ -53,6 +58,7 @@ func loadConfig() (english_filter.Config, error) {
 		Q1AggregatorPrefix:  q1AggregatorPrefix,
 		Q1AggregatorAmount:  q1AggregatorAmount,
 		YearFilterAmount:    yearFilterAmount,
+		HeartbeatPort:       heartbeatPort,
 	}, nil
 }
 

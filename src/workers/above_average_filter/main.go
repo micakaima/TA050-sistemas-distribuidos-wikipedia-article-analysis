@@ -56,6 +56,11 @@ func loadConfig() (abovefilter.AboveAverageFilterConfig, error) {
 		return abovefilter.AboveAverageFilterConfig{}, fmt.Errorf(errors.ConfigSetupError, "BATCH_SIZE")
 	}
 
+	heartbeatPort := os.Getenv("HEART_BEAT_PORT")
+	if heartbeatPort == "" {
+		return abovefilter.AboveAverageFilterConfig{}, fmt.Errorf(errors.ConfigSetupError, "HEART_BEAT_PORT")
+	}
+
 	return abovefilter.AboveAverageFilterConfig{
 		Id:                              id,
 		MomHost:                         momHost,
@@ -66,6 +71,7 @@ func loadConfig() (abovefilter.AboveAverageFilterConfig, error) {
 		AboveAverageFilterPrefixAverage: aboveAverageFilterPrefixAverage,
 		YearSplitterAmount:              yearSplitterAmount,
 		BatchSize:                       batchSize,
+		HeartbeatPort:                   heartbeatPort,
 	}, nil
 }
 

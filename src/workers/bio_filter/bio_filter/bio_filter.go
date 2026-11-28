@@ -12,6 +12,7 @@ import (
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
+	hc "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/health_checker/health_checker"
 )
 
 type Config struct {
@@ -22,6 +23,7 @@ type Config struct {
 	ImageDownloaderAmount int
 	ImageDownloaderPrefix string
 	YearFilterAmount      int
+	HeartbeatPort         string
 }
 
 type BioFilterWorker struct {
@@ -31,6 +33,7 @@ type BioFilterWorker struct {
 	imageDownloaderAmount int
 	imageDownloaderPrefix string
 	yearFilterAmount      int
+	heartbeatResponder    *hc.HeartbeatResponder
 }
 
 func New(config Config) (*BioFilterWorker, error) {
@@ -46,6 +49,12 @@ func New(config Config) (*BioFilterWorker, error) {
 		inputExchange.Close()
 		return nil, err
 	}
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	if err != nil {
+		inputExchange.Close()
+		outputExchange.Close()
+		return nil, err
+	}
 	return &BioFilterWorker{
 		inputExchange:         inputExchange,
 		outputExchange:        outputExchange,
@@ -53,27 +62,39 @@ func New(config Config) (*BioFilterWorker, error) {
 		imageDownloaderAmount: config.ImageDownloaderAmount,
 		imageDownloaderPrefix: config.ImageDownloaderPrefix,
 		yearFilterAmount:      config.YearFilterAmount,
+		heartbeatResponder:    heartbeatResponder,
 	}, nil
 }
 
 func (w *BioFilterWorker) Run() {
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
+	done := make(chan struct{})
+	w.handleSignals(done)
+	defer close(done)
 	var wg sync.WaitGroup
-	wg.Add(1)
 
-	go func() {
-		defer wg.Done()
+	w.heartbeatResponder.Start()
+
+	utils.SpawnWithWG(&wg, func() {
 		w.inputExchange.StartConsuming(func(msg middleware.Message, ack, nack func()) {
 			w.handleMessage(msg, ack, nack)
 		})
-	}()
-
-	<-signals
-	slog.Info("Graceful shutdown started...")
-	w.inputExchange.StopConsuming()
+	})
 	wg.Wait()
 	w.shutdown()
+}
+
+func (w *BioFilterWorker) handleSignals(done chan struct{}) {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		select {
+		case <-signals:
+			slog.Info("Graceful shutdown started...")
+			w.inputExchange.StopConsuming()
+		case <-done:
+			return
+		}
+	}()
 }
 
 func (w *BioFilterWorker) handleMessage(msg middleware.Message, ack, nack func()) {
@@ -138,6 +159,7 @@ func (w *BioFilterWorker) handleMessage(msg middleware.Message, ack, nack func()
 }
 
 func (w *BioFilterWorker) shutdown() {
+	w.heartbeatResponder.Stop()
 	if err := w.inputExchange.Close(); err != nil {
 		slog.Error("While closing input exchange", "err", err)
 	}

@@ -12,6 +12,7 @@ import (
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
+	hc "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/health_checker/health_checker"
 )
 
 const SPLITTER_YEAR = 2020
@@ -27,6 +28,7 @@ type YearSplitterConfig struct {
 	OldArticlesAveragerPrefix string
 	AboveAverageFilterAmount  int
 	AboveAverageFilterPrefix  string
+	HeartbeatPort             string
 }
 
 type YearSplitterWorker struct {
@@ -39,6 +41,7 @@ type YearSplitterWorker struct {
 	oldArticlesAveragerPrefix string
 	aboveAverageFilterAmount  int
 	aboveAverageFilterPrefix  string
+	heartbeatResponder        *hc.HeartbeatResponder
 }
 
 func New(config YearSplitterConfig) (*YearSplitterWorker, error) {
@@ -63,6 +66,14 @@ func New(config YearSplitterConfig) (*YearSplitterWorker, error) {
 		return nil, err
 	}
 
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	if err != nil {
+		inputExchange.Close()
+		outputExchangeOld.Close()
+		outputExchangeNew.Close()
+		return nil, err
+	}
+
 	return &YearSplitterWorker{
 		inputExchange:             inputExchange,
 		outputExchangeOld:         outputExchangeOld,
@@ -73,6 +84,7 @@ func New(config YearSplitterConfig) (*YearSplitterWorker, error) {
 		oldArticlesAveragerPrefix: config.OldArticlesAveragerPrefix,
 		aboveAverageFilterAmount:  config.AboveAverageFilterAmount,
 		aboveAverageFilterPrefix:  config.AboveAverageFilterPrefix,
+		heartbeatResponder:        heartbeatResponder,
 	}, nil
 }
 
@@ -81,6 +93,8 @@ func (w *YearSplitterWorker) Run() {
 	w.handleSignals(done)
 	defer close(done)
 	var wg sync.WaitGroup
+
+	w.heartbeatResponder.Start()
 
 	utils.SpawnWithWG(&wg, func() {
 		w.inputExchange.StartConsuming(func(msg middleware.Message, ack, nack func()) {
@@ -107,6 +121,7 @@ func (w *YearSplitterWorker) handleSignals(done chan struct{}) {
 }
 
 func (w *YearSplitterWorker) shutdown() {
+	w.heartbeatResponder.Stop()
 	if err := w.inputExchange.Close(); err != nil {
 		slog.Error("While closing input queue", "err", err)
 	}
