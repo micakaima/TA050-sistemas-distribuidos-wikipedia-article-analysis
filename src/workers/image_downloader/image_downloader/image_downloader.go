@@ -24,6 +24,8 @@ type Config struct {
 	MaxDownloadRetries    int
 	ClientTimeout         int
 	UserAgent             string
+	TimeLimit             int
+	StorageDir            string
 }
 
 type ImageDownloaderWorker struct {
@@ -34,7 +36,6 @@ type ImageDownloaderWorker struct {
 	downloader         *logic.Downloader
 	maxDownloadRetries int
 	clientTimeout      int
-	TimeLimit          int
 	userAgent          string
 	q2AggregatorPrefix string
 	q2AggregatorAmount int
@@ -54,12 +55,18 @@ func New(config Config) (*ImageDownloaderWorker, error) {
 		return nil, err
 	}
 
-	downloader := logic.NewDownloader(logic.DownloaderConfig{
+	downloader, err := logic.NewDownloader(logic.DownloaderConfig{
 		MaxRetries:    config.MaxDownloadRetries,
 		ClientTimeout: config.ClientTimeout,
 		UserAgent:     config.UserAgent,
 		TimeLimit:     config.TimeLimit,
+		StorageDir:    config.StorageDir,
 	})
+	if err != nil {
+		inputExchange.Close()
+		outputQueue.Close()
+		return nil, err
+	}
 
 	return &ImageDownloaderWorker{
 		inputExchange:      inputExchange,
@@ -70,7 +77,6 @@ func New(config Config) (*ImageDownloaderWorker, error) {
 		maxDownloadRetries: config.MaxDownloadRetries,
 		clientTimeout:      config.ClientTimeout,
 		userAgent:          config.UserAgent,
-		TimeLimit:          config.TimeLimit,
 		q2AggregatorPrefix: config.Q2AggregatorPrefix,
 		q2AggregatorAmount: config.Q2AggregatorAmount,
 	}, nil

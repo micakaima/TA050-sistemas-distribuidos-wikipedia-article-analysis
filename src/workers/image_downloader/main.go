@@ -65,6 +65,11 @@ func loadConfig() (image_downloader.Config, error) {
 		return image_downloader.Config{}, errors.New("TIME_LIMIT environment variable is required and must be a number")
 	}
 
+	storageDir := os.Getenv("STORAGE_DIR")
+	if storageDir == "" {
+		return image_downloader.Config{}, errors.New("STORAGE_DIR environment variable is required")
+	}
+
 	return image_downloader.Config{
 		Id:                    id,
 		MomHost:               momHost,
@@ -77,6 +82,7 @@ func loadConfig() (image_downloader.Config, error) {
 		ClientTimeout:         clientTimeout,
 		UserAgent:             userAgent,
 		TimeLimit:             timeLimit,
+		StorageDir:            storageDir,
 	}, nil
 }
 

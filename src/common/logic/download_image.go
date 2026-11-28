@@ -5,6 +5,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -26,6 +28,7 @@ type DownloaderConfig struct {
 	ClientTimeout int
 	UserAgent     string
 	TimeLimit     int
+	StorageDir    string
 }
 
 type Downloader struct {
@@ -34,9 +37,21 @@ type Downloader struct {
 	userAgent  string
 	timeLimit  time.Duration
 	cooldown   time.Time
+	storageDir string
 }
 
-func NewDownloader(config DownloaderConfig) *Downloader {
+func NewDownloader(config DownloaderConfig) (*Downloader, error) {
+	if config.StorageDir == "" {
+		return nil, fmt.Errorf("%s Storage directory is required", InternalErrorPrefix)
+	}
+	if err := os.MkdirAll(config.StorageDir, 0755); err != nil {
+		return nil, fmt.Errorf("%s failed to prepare storage dir %s: %w", InternalErrorPrefix, config.StorageDir, err)
+	}
+	info, err := os.Stat(config.StorageDir)
+	if err != nil || !info.IsDir() {
+		return nil, fmt.Errorf("%s invalid storage directory %s", InternalErrorPrefix, config.StorageDir)
+	}
+
 	client := &http.Client{Timeout: time.Duration(config.ClientTimeout) * time.Second}
 	timeLimit := time.Duration(config.TimeLimit) * time.Second
 	return &Downloader{
@@ -44,7 +59,8 @@ func NewDownloader(config DownloaderConfig) *Downloader {
 		maxRetries: config.MaxRetries,
 		userAgent:  config.UserAgent,
 		timeLimit:  timeLimit,
-	}
+		storageDir: config.StorageDir,
+	}, nil
 }
 
 func (d *Downloader) sleepIfCanRetry(attempt int, wait time.Duration, waited *time.Duration) bool {
@@ -154,12 +170,18 @@ func (d *Downloader) requestBytesFromAPI(targetUrl string, articleID int) ([]byt
 		}
 	}
 	return nil, fmt.Errorf(ExternalAPIError, FailedAllAttemptsError)
-
 }
 
 func (d *Downloader) searchBytesFromFallback(articleID int) ([]byte, error) {
-	// TODO: Implement fallback search logic
-	return nil, fmt.Errorf(ExternalAPIError, "Fallback search not implemented")
+	if d.storageDir == "" {
+		return nil, fmt.Errorf(ExternalAPIError, "Storage directory not configured")
+	}
+	filePath := filepath.Join(d.storageDir, fmt.Sprintf("%d.bin", articleID))
+	data, err := os.ReadFile(filePath)
+	if err != nil || len(data) == 0 {
+		return nil, fmt.Errorf(ExternalAPIError, "Failed to read fallback file")
+	}
+	return data, nil
 }
 
 func (d *Downloader) DownloadBatch(records generic.Batch[*messages.ImageCandidate]) qresults.Q2Result {

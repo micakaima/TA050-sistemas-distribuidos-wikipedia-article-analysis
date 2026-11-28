@@ -154,6 +154,8 @@ def generate_image_downloader_containers(docker_compose, config):
             },
             "container_name": container_name,
             "depends_on": depends_list,
+            "volumes": [f"{config['storage_dir']}:/app/storage/image_downloader"],
+            
             "environment": [
                 f"ID={i}",
                 "MOM_HOST=rabbitmq",
@@ -165,7 +167,8 @@ def generate_image_downloader_containers(docker_compose, config):
                 f"MAX_DOWNLOAD_RETRIES={config['max_download_retries']}",
                 f"CLIENT_TIMEOUT={config['client_timeout']}",
                 f"USER_AGENT={config['user_agent']}_{i}",
-                f"TIME_LIMIT={config['time_limit']}"
+                f"TIME_LIMIT={config['time_limit']}",
+                f"STORAGE_DIR={config['storage_dir']}"
             ]
         }
 
