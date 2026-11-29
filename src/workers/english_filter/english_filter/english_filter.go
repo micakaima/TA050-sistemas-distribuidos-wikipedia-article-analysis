@@ -7,6 +7,8 @@ import (
 	"sync"
 	"syscall"
 
+	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/pipeline"
+
 	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/logic"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
@@ -29,10 +31,9 @@ type Config struct {
 }
 
 type EnglishFilterWorker struct {
+	node               *pipeline.Node
 	inputExchange      middleware.Middleware
 	outputExchange     middleware.ExchangeMiddleware
-	recvEofCountMap    map[uint64]int
-	yearFilterAmount   int
 	q1AggregatorAmount int
 	q1AggregatorPrefix string
 	heartbeatResponder *hc.HeartbeatResponder
@@ -57,15 +58,25 @@ func New(config Config) (*EnglishFilterWorker, error) {
 		outputExchange.Close()
 		return nil, err
 	}
-	return &EnglishFilterWorker{
+	worker := &EnglishFilterWorker{
 		inputExchange:      inputExchange,
 		outputExchange:     outputExchange,
-		recvEofCountMap:    map[uint64]int{},
-		yearFilterAmount:   config.YearFilterAmount,
 		q1AggregatorAmount: config.Q1AggregatorAmount,
 		q1AggregatorPrefix: config.Q1AggregatorPrefix,
 		heartbeatResponder: heartbeatResponder,
-	}, nil
+	}
+	worker.node, err = pipeline.New(pipeline.Config{
+		Self:        utils.NodeKey(utils.EnglishFilterStage, config.Id),
+		Persistence: config.Persistence,
+		Senders:     func(uint64) []uint16 { return utils.NodeKeys(utils.YearFilterStage, config.YearFilterAmount) },
+		Accepts:     []messages.InnerMsgCode{messages.EnglishCandidateCode},
+		Process:     worker.process,
+		EOFTargets:  worker.eofTargets,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return worker, nil
 }
 
 func (w *EnglishFilterWorker) Run() {
@@ -75,6 +86,7 @@ func (w *EnglishFilterWorker) Run() {
 	var wg sync.WaitGroup
 
 	w.heartbeatResponder.Start()
+	w.node.Start()
 
 	utils.SpawnWithWG(&wg, func() {
 		w.inputExchange.StartConsuming(func(msg middleware.Message, ack, nack func()) {
@@ -99,60 +111,41 @@ func (w *EnglishFilterWorker) handleSignals(done chan struct{}) {
 	}()
 }
 
-func (w *EnglishFilterWorker) handleMessage(msg middleware.Message, ack, nack func()) {
-	switch msg.MsgCode {
-	case messages.EnglishCandidateCode:
-		batch, err := messages.EnglishCandidateBatchFromBytes([]byte(msg.Body))
-		if err != nil {
-			nack()
-			return
-		}
-		result := logic.FilterEnglishCandidates(*batch)
-		resultMessage, err := middleware.NewMessage(msg.ClientID, messages.Q1ResultCode, &result)
-		if err != nil {
-			nack()
-			return
-		}
-		targetNode := utils.GetTargetNodeByClientID(msg.ClientID, w.q1AggregatorAmount)
-		routingKey := utils.GenerateRoutingKey(w.q1AggregatorPrefix, targetNode)
-		if err := w.outputExchange.SendToKey(*resultMessage, routingKey); err != nil {
-			nack()
-			return
-		}
-	case messages.EOFCode:
-		w.recvEofCountMap[msg.ClientID]++
-		if w.recvEofCountMap[msg.ClientID] < w.yearFilterAmount {
-			ack()
-			return
-		}
-		delete(w.recvEofCountMap, msg.ClientID)
-
-		eof := messages.EofMsg{}
-		eofMessage, err := middleware.NewMessage(msg.ClientID, messages.EOFCode, &eof)
-		if err != nil {
-			nack()
-			return
-		}
-		targetNode := utils.GetTargetNodeByClientID(msg.ClientID, w.q1AggregatorAmount)
-		routingKey := utils.GenerateRoutingKey(w.q1AggregatorPrefix, targetNode)
-		if err := w.outputExchange.SendToKey(*eofMessage, routingKey); err != nil {
-			nack()
-			return
-		}
-	default:
-
-		nack()
-		return
-	}
-	ack()
-}
-
 func (w *EnglishFilterWorker) shutdown() {
 	w.heartbeatResponder.Stop()
+	// Antes de cerrar las conexiones: persiste y ackea lo pendiente.
+	w.node.Close()
 	if err := w.inputExchange.Close(); err != nil {
 		slog.Error("While closing input exchange", "err", err)
 	}
 	if err := w.outputExchange.Close(); err != nil {
 		slog.Error("While closing output exchange", "err", err)
 	}
+}
+
+func (w *EnglishFilterWorker) handleMessage(msg middleware.Message, ack, nack func()) {
+	w.node.Handle(msg, ack, nack)
+}
+
+func (w *EnglishFilterWorker) process(msg middleware.Message) ([]pipeline.Output, error) {
+	batch, err := messages.EnglishCandidateBatchFromBytes([]byte(msg.Body))
+	if err != nil {
+		return nil, err
+	}
+	result := logic.FilterEnglishCandidates(*batch)
+	target := w.q1Target(msg.ClientID)
+	out, err := pipeline.NewOutput(target.Exchange, target.Key, messages.Q1ResultCode, &result)
+	if err != nil {
+		return nil, err
+	}
+	return []pipeline.Output{out}, nil
+}
+
+func (w *EnglishFilterWorker) q1Target(clientID uint64) pipeline.Target {
+	targetNode := utils.GetTargetNodeByClientID(clientID, w.q1AggregatorAmount)
+	return pipeline.Target{Exchange: w.outputExchange, Key: utils.GenerateRoutingKey(w.q1AggregatorPrefix, targetNode)}
+}
+
+func (w *EnglishFilterWorker) eofTargets(clientID uint64) []pipeline.Target {
+	return []pipeline.Target{w.q1Target(clientID)}
 }
