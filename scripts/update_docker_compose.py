@@ -260,6 +260,7 @@ def generate_above_average_filter_containers(docker_compose, config):
                 "Q5_AGGREGATOR_PREFIX=q5_results",
                 f"Q5_AGGREGATOR_AMOUNT={config['cant_q5_aggregators']}",
                 f"BATCH_SIZE={config['above_average_filter_batch_size']}",
+                f"OLD_ARTICLES_AVERAGER_AMOUNT={config['cant_old_articles_averagers']}",
                 f"HEART_BEAT_PORT={config["heartbeat_port"]}",
                 f"SHOW_HEARTBEAT_LOGS={config["show_heartbeat_logs"]}",
             ]

@@ -52,6 +52,11 @@ func loadConfig() (abovefilter.AboveAverageFilterConfig, error) {
 		return abovefilter.AboveAverageFilterConfig{}, fmt.Errorf(errors.ConfigSetupError, "YEAR_SPLITTER_AMOUNT")
 	}
 
+	oldArticlesAveragerAmount, err := strconv.Atoi(os.Getenv("OLD_ARTICLES_AVERAGER_AMOUNT"))
+	if err != nil {
+		return abovefilter.AboveAverageFilterConfig{}, fmt.Errorf(errors.ConfigSetupError, "OLD_ARTICLES_AVERAGER_AMOUNT")
+	}
+
 	batchSize, err := strconv.Atoi(os.Getenv("BATCH_SIZE"))
 	if err != nil {
 		return abovefilter.AboveAverageFilterConfig{}, fmt.Errorf(errors.ConfigSetupError, "BATCH_SIZE")
@@ -83,6 +88,7 @@ func loadConfig() (abovefilter.AboveAverageFilterConfig, error) {
 		AboveAverageFilterPrefixData:    aboveAverageFilterPrefixData,
 		AboveAverageFilterPrefixAverage: aboveAverageFilterPrefixAverage,
 		YearSplitterAmount:              yearSplitterAmount,
+		OldArticlesAveragerAmount:       oldArticlesAveragerAmount,
 		BatchSize:                       batchSize,
 		HeartbeatPort:                   heartbeatPort,
 		ShowHeartbeatLogs:               showHeartbeatLogs,
