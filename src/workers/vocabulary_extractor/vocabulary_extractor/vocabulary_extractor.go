@@ -2,11 +2,15 @@ package vocabularyextractor
 
 import (
 	"log/slog"
+	"maps"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
+
+	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/pipeline"
 
 	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	generic "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/generic"
@@ -38,18 +42,17 @@ type VocabularyExtractorConfig struct {
 }
 
 type VocabularyExtractorWorker struct {
+	node                        *pipeline.Node
 	inputExchange               middleware.Middleware
 	outputExchangeQ3            middleware.ExchangeMiddleware
 	outputExchangeQ4            middleware.ExchangeMiddleware
 	outputExchangeQ5            middleware.ExchangeMiddleware
-	recvEofCountMap             map[uint64]int
 	sharedWordsAggregatorAmount int
 	sharedWordsAggregatorPrefix string
 	partialTopAggregatorAmount  int
 	partialTopAggregatorPrefix  string
 	yearSplitterAmount          int
 	yearSplitterPrefix          string
-	columnFilterAmount          int
 	heartbeatResponder          *hc.HeartbeatResponder
 }
 
@@ -89,21 +92,31 @@ func New(config VocabularyExtractorConfig) (*VocabularyExtractorWorker, error) {
 		outputExchangeQ5.Close()
 		return nil, err
 	}
-	return &VocabularyExtractorWorker{
+	worker := &VocabularyExtractorWorker{
 		inputExchange:               inputExchange,
 		outputExchangeQ3:            outputExchangeQ3,
 		outputExchangeQ4:            outputExchangeQ4,
 		outputExchangeQ5:            outputExchangeQ5,
-		recvEofCountMap:             map[uint64]int{},
 		sharedWordsAggregatorAmount: config.SharedWordsAggregatorAmount,
 		sharedWordsAggregatorPrefix: config.SharedWordsAggregatorPrefix,
 		partialTopAggregatorAmount:  config.PartialTopAggregatorAmount,
 		partialTopAggregatorPrefix:  config.PartialTopAggregatorPrefix,
 		yearSplitterAmount:          config.YearSplitterAmount,
 		yearSplitterPrefix:          config.YearSplitterPrefix,
-		columnFilterAmount:          config.ColumnFilterAmount,
 		heartbeatResponder:          heartbeatResponder,
-	}, nil
+	}
+	worker.node, err = pipeline.New(pipeline.Config{
+		Self:        utils.NodeKey(utils.VocabularyExtractorStage, config.Id),
+		Persistence: config.Persistence,
+		Senders:     func(uint64) []uint16 { return utils.NodeKeys(utils.ColumnFilterStage, config.ColumnFilterAmount) },
+		Accepts:     []messages.InnerMsgCode{messages.RawAbstractCode},
+		Process:     worker.process,
+		EOFTargets:  worker.eofTargets,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return worker, nil
 }
 
 func (w *VocabularyExtractorWorker) Run() {
@@ -113,6 +126,7 @@ func (w *VocabularyExtractorWorker) Run() {
 	var wg sync.WaitGroup
 
 	w.heartbeatResponder.Start()
+	w.node.Start()
 
 	utils.SpawnWithWG(&wg, func() {
 		w.inputExchange.StartConsuming(func(msg middleware.Message, ack, nack func()) {
@@ -140,6 +154,8 @@ func (w *VocabularyExtractorWorker) handleSignals(done chan struct{}) {
 
 func (w *VocabularyExtractorWorker) shutdown() {
 	w.heartbeatResponder.Stop()
+	// Antes de cerrar las conexiones: persiste y ackea lo pendiente.
+	w.node.Close()
 	if err := w.inputExchange.Close(); err != nil {
 		slog.Error("While closing input exchange", "err", err)
 	}
@@ -155,155 +171,11 @@ func (w *VocabularyExtractorWorker) shutdown() {
 
 }
 
-func (w *VocabularyExtractorWorker) handleMessage(msg middleware.Message, ack, nack func()) {
-	switch msg.MsgCode {
-	case messages.RawAbstractCode:
-		if err := w.handleRawAbstract(msg); err != nil {
-			slog.Error("While handling Raw Abstract Batch message")
-			nack()
-			return
-		}
-	case messages.EOFCode:
-		if err := w.handleEOF(msg); err != nil {
-			slog.Error("While handling EOF message")
-			nack()
-			return
-		}
-	default:
-		slog.Debug("Received unexpected inner message code")
-		nack()
-		return
-	}
-	ack()
-}
-
-func (w *VocabularyExtractorWorker) handleRawAbstract(msg middleware.Message) error {
-	rawAbstractBatch, err := messages.RawAbstractBatchFromBytes([]byte(msg.Body))
-	if err != nil {
-		slog.Debug("While reading Raw Abstracts Batch message")
-		return err
-	}
-	cleanVocabularies := extractCleanVocabularies(*rawAbstractBatch)
-
-	if err := w.sendSharedWordCandidates(msg.ClientID, cleanVocabularies); err != nil {
-		slog.Debug("While sending Shared Word Candidate messages", "err", err)
-		return err
-	}
-
-	if err := w.sendPartialTopCandidates(msg.ClientID, cleanVocabularies); err != nil {
-		slog.Debug("While sending Partial Top Candidate messages", "err", err)
-		return err
-	}
-
-	if err := w.sendWordCounts(msg.ClientID, cleanVocabularies); err != nil {
-		slog.Debug("While sending Word Count messages", "err", err)
-		return err
-	}
-
-	return nil
-}
-
-func (w *VocabularyExtractorWorker) sendSharedWordCandidates(clientID uint64, cleanVocabularies generic.Batch[*messages.ExtractedVocabulary]) error {
-	candidatesByNode := groupSharedWordCandidates(cleanVocabularies, w.sharedWordsAggregatorAmount)
-	for node, candidates := range candidatesByNode {
-		msg, err := middleware.NewMessage(clientID, messages.SharedWordCandidateCode, candidates)
-		if err != nil {
-			slog.Debug("While creating Shared Word Candidate Batch message", "err", err)
-			return err
-		}
-		routingKey := utils.GenerateRoutingKey(w.sharedWordsAggregatorPrefix, node)
-		if err := w.outputExchangeQ3.SendToKey(*msg, routingKey); err != nil {
-			slog.Debug("While sending Shared Word Candidate Batch message", "err", err)
-			return err
-		}
-	}
-	return nil
-}
-
-func (w *VocabularyExtractorWorker) sendPartialTopCandidates(clientID uint64, cleanVocabularies generic.Batch[*messages.ExtractedVocabulary]) error {
-	candidatesByNode := groupPartialTopCandidates(cleanVocabularies, w.partialTopAggregatorAmount)
-	for node, candidates := range candidatesByNode {
-		msg, err := middleware.NewMessage(clientID, messages.PartialTopCandidateCode, candidates)
-		if err != nil {
-			slog.Debug("While creating Partial Top Candidate Batch message", "err", err)
-			return err
-		}
-		routingKey := utils.GenerateRoutingKey(w.partialTopAggregatorPrefix, node)
-		if err := w.outputExchangeQ4.SendToKey(*msg, routingKey); err != nil {
-			slog.Debug("While sending Partial Top Candidate Batch message", "err", err)
-			return err
-		}
-	}
-	return nil
-}
-
-func (w *VocabularyExtractorWorker) sendWordCounts(clientID uint64, cleanVocabularies generic.Batch[*messages.ExtractedVocabulary]) error {
-	wordCountsByNode := groupWordCounts(cleanVocabularies, w.yearSplitterAmount)
-	for node, wordCounts := range wordCountsByNode {
-		msg, err := middleware.NewMessage(clientID, messages.WordCountCode, wordCounts)
-		if err != nil {
-			slog.Debug("While creating Word Count Batch message", "err", err)
-			return err
-		}
-		routingKey := utils.GenerateRoutingKey(w.yearSplitterPrefix, node)
-		if err := w.outputExchangeQ5.SendToKey(*msg, routingKey); err != nil {
-			slog.Debug("While sending Word Count Batch message", "err", err)
-			return err
-		}
-	}
-	return nil
-}
-
-func (w *VocabularyExtractorWorker) handleEOF(msg middleware.Message) error {
-	slog.Info("Received EOF message")
-
-	w.recvEofCountMap[msg.ClientID]++
-	if w.recvEofCountMap[msg.ClientID] < w.columnFilterAmount {
-		return nil
-	}
-	delete(w.recvEofCountMap, msg.ClientID)
-
-	eof := messages.EofMsg{}
-	eofMessage, err := middleware.NewMessage(msg.ClientID, messages.EOFCode, &eof)
-	if err != nil {
-		slog.Debug("While creating EOF message", "err", err)
-		return err
-	}
-
-	// Broadcast del EOF a todos los shards de Q3.
-	for n := 0; n < w.sharedWordsAggregatorAmount; n++ {
-		routingKey := utils.GenerateRoutingKey(w.sharedWordsAggregatorPrefix, n)
-		if err := w.outputExchangeQ3.SendToKey(*eofMessage, routingKey); err != nil {
-			slog.Debug("While sending EOF message to Q3 shard", "err", err)
-			return err
-		}
-	}
-
-	// Broadcast del EOF a todos los shards de Q4.
-	for n := 0; n < w.partialTopAggregatorAmount; n++ {
-		routingKey := utils.GenerateRoutingKey(w.partialTopAggregatorPrefix, n)
-		if err := w.outputExchangeQ4.SendToKey(*eofMessage, routingKey); err != nil {
-			slog.Debug("While sending EOF message to Q4 shard", "err", err)
-			return err
-		}
-	}
-
-	// Broadcast del EOF a todos los shards de Q5.
-	for n := 0; n < w.yearSplitterAmount; n++ {
-		routingKey := utils.GenerateRoutingKey(w.yearSplitterPrefix, n)
-		if err := w.outputExchangeQ5.SendToKey(*eofMessage, routingKey); err != nil {
-			slog.Debug("While sending EOF message to Q5 shard", "err", err)
-			return err
-		}
-	}
-	return nil
-}
-
 // groupSharedWordCandidates agrupa los candidatos de Q3 por shard según el hash de la palabra.
 func groupSharedWordCandidates(cleanVocabularies generic.Batch[*messages.ExtractedVocabulary], amount int) map[int]*generic.Batch[*messages.SharedWordCandidate] {
 	candidatesByNode := make(map[int]*generic.Batch[*messages.SharedWordCandidate])
 	for _, v := range cleanVocabularies.Items {
-		for word := range v.Vocabulary {
+		for _, word := range slices.Sorted(maps.Keys(v.Vocabulary)) {
 			targetNode := utils.GetTargetNodeByWord(word, amount)
 			if _, exists := candidatesByNode[targetNode]; !exists {
 				batch := messages.NewEmptySharedWordCandidateBatch(0)
@@ -323,7 +195,7 @@ func groupSharedWordCandidates(cleanVocabularies generic.Batch[*messages.Extract
 func groupPartialTopCandidates(cleanVocabularies generic.Batch[*messages.ExtractedVocabulary], amount int) map[int]*generic.Batch[*messages.PartialTopCandidate] {
 	candidatesByNode := make(map[int]*generic.Batch[*messages.PartialTopCandidate])
 	for _, v := range cleanVocabularies.Items {
-		for word := range v.Vocabulary {
+		for _, word := range slices.Sorted(maps.Keys(v.Vocabulary)) {
 			targetNode := utils.GetTargetNodeByWord(word, amount)
 			if _, exists := candidatesByNode[targetNode]; !exists {
 				batch := messages.NewEmptyPartialTopCandidateBatch(0)
@@ -384,4 +256,58 @@ func extractCleanVocabulary(abstract string, lang string) map[string]struct{} {
 		}
 	}
 	return cleanVocabulary
+}
+
+func (w *VocabularyExtractorWorker) handleMessage(msg middleware.Message, ack, nack func()) {
+	w.node.Handle(msg, ack, nack)
+}
+
+func (w *VocabularyExtractorWorker) process(msg middleware.Message) ([]pipeline.Output, error) {
+	rawAbstractBatch, err := messages.RawAbstractBatchFromBytes([]byte(msg.Body))
+	if err != nil {
+		return nil, err
+	}
+	cleanVocabularies := extractCleanVocabularies(*rawAbstractBatch)
+	var outputs []pipeline.Output
+
+	for node, candidates := range groupSharedWordCandidates(cleanVocabularies, w.sharedWordsAggregatorAmount) {
+		routingKey := utils.GenerateRoutingKey(w.sharedWordsAggregatorPrefix, node)
+		out, err := pipeline.NewOutput(w.outputExchangeQ3, routingKey, messages.SharedWordCandidateCode, candidates)
+		if err != nil {
+			return nil, err
+		}
+		outputs = append(outputs, out)
+	}
+	for node, candidates := range groupPartialTopCandidates(cleanVocabularies, w.partialTopAggregatorAmount) {
+		routingKey := utils.GenerateRoutingKey(w.partialTopAggregatorPrefix, node)
+		out, err := pipeline.NewOutput(w.outputExchangeQ4, routingKey, messages.PartialTopCandidateCode, candidates)
+		if err != nil {
+			return nil, err
+		}
+		outputs = append(outputs, out)
+	}
+	for node, wordCounts := range groupWordCounts(cleanVocabularies, w.yearSplitterAmount) {
+		routingKey := utils.GenerateRoutingKey(w.yearSplitterPrefix, node)
+		out, err := pipeline.NewOutput(w.outputExchangeQ5, routingKey, messages.WordCountCode, wordCounts)
+		if err != nil {
+			return nil, err
+		}
+		outputs = append(outputs, out)
+	}
+	return outputs, nil
+}
+
+// El EOF se envía a todos los shards de Q3, Q4 y Q5.
+func (w *VocabularyExtractorWorker) eofTargets(uint64) []pipeline.Target {
+	var targets []pipeline.Target
+	for n := 0; n < w.sharedWordsAggregatorAmount; n++ {
+		targets = append(targets, pipeline.Target{Exchange: w.outputExchangeQ3, Key: utils.GenerateRoutingKey(w.sharedWordsAggregatorPrefix, n)})
+	}
+	for n := 0; n < w.partialTopAggregatorAmount; n++ {
+		targets = append(targets, pipeline.Target{Exchange: w.outputExchangeQ4, Key: utils.GenerateRoutingKey(w.partialTopAggregatorPrefix, n)})
+	}
+	for n := 0; n < w.yearSplitterAmount; n++ {
+		targets = append(targets, pipeline.Target{Exchange: w.outputExchangeQ5, Key: utils.GenerateRoutingKey(w.yearSplitterPrefix, n)})
+	}
+	return targets
 }
