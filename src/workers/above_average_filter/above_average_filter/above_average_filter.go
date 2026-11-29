@@ -8,6 +8,7 @@ import (
 	"sync"
 	"syscall"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	generic "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/generic"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
@@ -29,6 +30,7 @@ type AboveAverageFilterConfig struct {
 	BatchSize                       int
 	HeartbeatPort                   string
 	ShowHeartbeatLogs               bool
+	Persistence                     nodeconfig.Persistence
 }
 
 type AboveAverageFilterWorker struct {
@@ -53,7 +55,7 @@ type ClientState struct {
 }
 
 func New(config AboveAverageFilterConfig) (*AboveAverageFilterWorker, error) {
-	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort}
+	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch}
 
 	dataInputExchangeRoutingKey := []string{utils.GenerateRoutingKey(config.AboveAverageFilterPrefixData, config.Id)}
 	dataInputExchange, err := middleware.CreateExchangeMiddleware(config.AboveAverageFilterPrefixData, dataInputExchangeRoutingKey, connSettings)

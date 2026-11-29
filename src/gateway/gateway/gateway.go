@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"syscall"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	clientregistry "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/gateway/client_registry"
 
 	external "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/external/codec"
@@ -34,6 +35,7 @@ type GatewayConfig struct {
 	ExpectedQueries    int
 	HeartbeatPort      string
 	ShowHeartbeatLogs  bool
+	Persistence        nodeconfig.Persistence
 }
 
 type Gateway struct {
@@ -51,7 +53,7 @@ type Gateway struct {
 }
 
 func NewGateway(config GatewayConfig) (*Gateway, error) {
-	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort}
+	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch}
 
 	columnFilterExchange, err := middleware.CreateExchangeMiddleware(config.ColumnFilterPrefix, []string{}, connSettings)
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	errors "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 	abovefilter "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/workers/above_average_filter/above_average_filter"
 )
@@ -67,7 +68,13 @@ func loadConfig() (abovefilter.AboveAverageFilterConfig, error) {
 	}
 	showHeartbeatLogs := showHeartbeatLogsStr == "True"
 
+	persistenceConfig, err := nodeconfig.LoadPersistence()
+	if err != nil {
+		return abovefilter.AboveAverageFilterConfig{}, err
+	}
+
 	return abovefilter.AboveAverageFilterConfig{
+		Persistence:                     persistenceConfig,
 		Id:                              id,
 		MomHost:                         momHost,
 		MomPort:                         momPort,

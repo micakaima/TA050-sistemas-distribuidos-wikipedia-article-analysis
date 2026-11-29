@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	errors "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 	ysplitter "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/workers/year_splitter/year_splitter"
 )
@@ -72,7 +73,13 @@ func loadConfig() (ysplitter.YearSplitterConfig, error) {
 	}
 	showHeartbeatLogs := showHeartbeatLogsStr == "True"
 
+	persistenceConfig, err := nodeconfig.LoadPersistence()
+	if err != nil {
+		return ysplitter.YearSplitterConfig{}, err
+	}
+
 	return ysplitter.YearSplitterConfig{
+		Persistence:               persistenceConfig,
 		Id:                        id,
 		MomHost:                   momHost,
 		MomPort:                   momPort,

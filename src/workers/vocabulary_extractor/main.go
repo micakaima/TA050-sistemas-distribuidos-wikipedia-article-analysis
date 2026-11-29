@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	errors "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 	vextractor "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/workers/vocabulary_extractor/vocabulary_extractor"
 )
@@ -82,7 +83,13 @@ func loadConfig() (vextractor.VocabularyExtractorConfig, error) {
 	}
 	showHeartbeatLogs := showHeartbeatLogsStr == "True"
 
+	persistenceConfig, err := nodeconfig.LoadPersistence()
+	if err != nil {
+		return vextractor.VocabularyExtractorConfig{}, err
+	}
+
 	return vextractor.VocabularyExtractorConfig{
+		Persistence:                 persistenceConfig,
 		Id:                          id,
 		MomHost:                     momHost,
 		MomPort:                     momPort,

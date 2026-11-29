@@ -51,5 +51,15 @@
         "monitor_service_nodes": true,
         "show_heartbeat_logs": true
     },
+    "persistence": {
+        "prefetch_count": 10,
+        "commit_batch_size": 10,
+        "commit_interval_ms": 100,
+        "fsync_enabled": false,
+        "state_dir": "/app/state",
+        "host_state_dir": "./data/state",
+        "tombstone_ttl_sec": 600,
+        "duplicate_send_prob": 0
+    },
     "output_filename": "docker-compose.yaml"
 }

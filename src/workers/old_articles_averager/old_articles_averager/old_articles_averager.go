@@ -7,6 +7,7 @@ import (
 	"sync"
 	"syscall"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
@@ -23,6 +24,7 @@ type OldArticlesAveragerConfig struct {
 	YearSplitterAmount        int
 	HeartbeatPort             string
 	ShowHeartbeatLogs         bool
+	Persistence               nodeconfig.Persistence
 }
 
 type OldArticlesAveragerWorker struct {
@@ -42,7 +44,7 @@ type ClientState struct {
 }
 
 func New(config OldArticlesAveragerConfig) (*OldArticlesAveragerWorker, error) {
-	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort}
+	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch}
 
 	inputExchangeRoutingKey := []string{utils.GenerateRoutingKey(config.OldArticlesAveragerPrefix, config.Id)}
 	inputExchange, err := middleware.CreateExchangeMiddleware(config.OldArticlesAveragerPrefix, inputExchangeRoutingKey, connSettings)

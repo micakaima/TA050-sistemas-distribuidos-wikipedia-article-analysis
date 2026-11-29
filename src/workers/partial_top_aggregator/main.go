@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	errors "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 	aggregator "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/workers/partial_top_aggregator/partial_top_aggregator"
 )
@@ -59,7 +60,13 @@ func loadConfig() (aggregator.PartialTopAggregatorConfig, error) {
 	}
 	showHeartbeatLogs := showHeartbeatLogsStr == "True"
 
+	persistenceConfig, err := nodeconfig.LoadPersistence()
+	if err != nil {
+		return aggregator.PartialTopAggregatorConfig{}, err
+	}
+
 	return aggregator.PartialTopAggregatorConfig{
+		Persistence:                persistenceConfig,
 		Id:                         id,
 		MomHost:                    momHost,
 		MomPort:                    momPort,

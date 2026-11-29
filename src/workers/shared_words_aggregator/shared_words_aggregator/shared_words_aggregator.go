@@ -7,6 +7,7 @@ import (
 	"sync"
 	"syscall"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
 	qresults "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/querys_results"
@@ -24,6 +25,7 @@ type SharedWordsAggregatorConfig struct {
 	VocabularyExtractorAmount   int
 	HeartbeatPort               string
 	ShowHeartbeatLogs           bool
+	Persistence                 nodeconfig.Persistence
 }
 
 type SharedWordsAggregatorWorker struct {
@@ -44,7 +46,7 @@ type ClientState struct {
 }
 
 func New(config SharedWordsAggregatorConfig) (*SharedWordsAggregatorWorker, error) {
-	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort}
+	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch}
 
 	inputExchangeRoutingKey := []string{utils.GenerateRoutingKey(config.SharedWordsAggregatorPrefix, config.Id)}
 	inputExchange, err := middleware.CreateExchangeMiddleware(config.SharedWordsAggregatorPrefix, inputExchangeRoutingKey, connSettings)

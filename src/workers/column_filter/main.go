@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/workers/column_filter/column_filter"
 )
 
@@ -61,7 +62,13 @@ func loadConfig() (column_filter.Config, error) {
 	}
 	showHeartbeatLogs := showHeartbeatLogsStr == "True"
 
+	persistenceConfig, err := nodeconfig.LoadPersistence()
+	if err != nil {
+		return column_filter.Config{}, err
+	}
+
 	return column_filter.Config{
+		Persistence:               persistenceConfig,
 		Id:                        id,
 		MomHost:                   momHost,
 		MomPort:                   momPort,

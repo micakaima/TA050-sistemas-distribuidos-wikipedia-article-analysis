@@ -231,6 +231,7 @@ def stage_run_distributed(args):
     # Asegurar un estado limpio de contenedores y volúmenes previos
     pre_clean_cmd = ["docker", "compose", "-f", args.compose_file, "down", "-v", "--remove-orphans"]
     run_command(pre_clean_cmd, desc="Limpiando contenedores y volúmenes anónimos previos")
+    run_command(["make", "clean-state"], desc="Limpiando estado persistido de corridas anteriores")
 
     # Iniciar primero el clúster de backend
     up_backend_cmd = ["docker", "compose", "-f", args.compose_file, "up", "-d", "--build", "--remove-orphans"] + backend_services

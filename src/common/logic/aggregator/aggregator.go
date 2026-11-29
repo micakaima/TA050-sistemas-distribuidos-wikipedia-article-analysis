@@ -8,6 +8,7 @@ import (
 	"syscall"
 	"time"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	generic "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/generic"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
@@ -30,6 +31,7 @@ type Config[T generic.SerializableMessage] struct {
 	GatewayPrefix       string
 	HeartbeatPort       string
 	ShowHeartbeatLogs   bool
+	Persistence         nodeconfig.Persistence
 }
 
 type Aggregator[T generic.SerializableMessage] struct {
@@ -50,7 +52,7 @@ type Aggregator[T generic.SerializableMessage] struct {
 }
 
 func New[T generic.SerializableMessage](config Config[T]) (*Aggregator[T], error) {
-	settings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort}
+	settings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch}
 
 	inputRoutingKey := []string{utils.GenerateRoutingKey(config.InputExchangePrefix, config.Id)}
 	inputExchange, err := middleware.CreateExchangeMiddleware(config.InputExchangePrefix, inputRoutingKey, settings)

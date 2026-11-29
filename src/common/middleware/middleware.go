@@ -40,6 +40,8 @@ type Event struct {
 type ConnSettings struct {
 	Hostname string
 	Port     int
+	// Prefetch es la cantidad de mensajes sin ack que el broker entrega a cada consumidor (<= 0: 1).
+	Prefetch int
 }
 
 type Middleware interface {

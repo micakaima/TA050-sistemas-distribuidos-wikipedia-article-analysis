@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	aggregator "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/logic/aggregator"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	qresults "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/querys_results"
@@ -62,7 +63,13 @@ func loadConfig() (aggregator.Config[*qresults.SharedWord], error) {
 	}
 	showHeartbeatLogs := showHeartbeatLogsStr == "True"
 
+	persistenceConfig, err := nodeconfig.LoadPersistence()
+	if err != nil {
+		return aggregator.Config[*qresults.SharedWord]{}, err
+	}
+
 	return aggregator.Config[*qresults.SharedWord]{
+		Persistence:         persistenceConfig,
 		Id:                  id,
 		MomHost:             momHost,
 		MomPort:             momPort,

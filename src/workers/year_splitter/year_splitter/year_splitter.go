@@ -8,6 +8,7 @@ import (
 	"syscall"
 	"time"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	generic "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/generic"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
@@ -30,6 +31,7 @@ type YearSplitterConfig struct {
 	AboveAverageFilterPrefix  string
 	HeartbeatPort             string
 	ShowHeartbeatLogs         bool
+	Persistence               nodeconfig.Persistence
 }
 
 type YearSplitterWorker struct {
@@ -46,7 +48,7 @@ type YearSplitterWorker struct {
 }
 
 func New(config YearSplitterConfig) (*YearSplitterWorker, error) {
-	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort}
+	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch}
 
 	inputExchangeRoutingKey := []string{utils.GenerateRoutingKey(config.YearSplitterPrefix, config.Id)}
 	inputExchange, err := middleware.CreateExchangeMiddleware(config.YearSplitterPrefix, inputExchangeRoutingKey, connSettings)

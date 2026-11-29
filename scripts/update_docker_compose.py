@@ -21,6 +21,28 @@ def flatten_dict(d, result=None):
             result[k] = v
     return result
 
+def persistence_env(config):
+    return [
+        f"PREFETCH_COUNT={config['prefetch_count']}",
+        f"COMMIT_BATCH_SIZE={config['commit_batch_size']}",
+        f"COMMIT_INTERVAL_MS={config['commit_interval_ms']}",
+        f"FSYNC_ENABLED={config['fsync_enabled']}",
+        f"STATE_DIR={config['state_dir']}",
+        f"TOMBSTONE_TTL_SEC={config['tombstone_ttl_sec']}",
+        f"DUPLICATE_SEND_PROB={config['duplicate_send_prob']}",
+    ]
+
+def add_persistence(docker_compose, config, monitored_types):
+    """Agrega las variables de persistencia a gateways y workers, y un volumen de estado por worker."""
+    for service_name, service_def in docker_compose["services"].items():
+        if not any(service_name.startswith(f"{node_type}_") for node_type in monitored_types):
+            continue
+        service_def["environment"].extend(persistence_env(config))
+        # El gateway no persiste estado: solo usa prefetch y duplicacion.
+        if not service_name.startswith("gateway_"):
+            volume = f"{config['host_state_dir']}/{service_name}:{config['state_dir']}"
+            service_def.setdefault("volumes", []).append(volume)
+
 def generate_client_containers(docker_compose, config):
     for i in range(config["cant_clients"]):
         container_name = f"client_{i}"
@@ -522,6 +544,7 @@ def main():
     generate_image_downloader_containers(docker_compose, config)
     generate_partial_top_aggregator_containers(docker_compose, config)
     generate_result_aggregators(docker_compose, config)
+    add_persistence(docker_compose, config, config["monitored_types"])
     generate_health_checker_containers(docker_compose, config)
 
     with open(config["output_filename"], "w") as f:

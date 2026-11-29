@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/workers/year_filter/year_filter"
 )
 
@@ -72,7 +73,13 @@ func loadConfig() (year_filter.Config, error) {
 	}
 	showHeartbeatLogs := showHeartbeatLogsStr == "True"
 
+	persistenceConfig, err := nodeconfig.LoadPersistence()
+	if err != nil {
+		return year_filter.Config{}, err
+	}
+
 	return year_filter.Config{
+		Persistence:         persistenceConfig,
 		Id:                  id,
 		MomHost:             momHost,
 		MomPort:             momPort,

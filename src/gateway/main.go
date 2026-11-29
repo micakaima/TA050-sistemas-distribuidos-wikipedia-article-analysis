@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/gateway/gateway"
 )
 
@@ -66,7 +67,13 @@ func loadConfig() (gateway.GatewayConfig, error) {
 	}
 	showHeartbeatLogs := showHeartbeatLogsStr == "True"
 
+	persistenceConfig, err := nodeconfig.LoadPersistence()
+	if err != nil {
+		return gateway.GatewayConfig{}, err
+	}
+
 	return gateway.GatewayConfig{
+		Persistence:        persistenceConfig,
 		Id:                 id,
 		ServerHost:         serverHost,
 		ServerPort:         serverPort,

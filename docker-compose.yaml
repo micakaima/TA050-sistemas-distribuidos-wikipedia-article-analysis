@@ -73,6 +73,13 @@ services:
     - GATEWAY_PREFIX=gateway
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
   gateway_1:
     build:
       context: .
@@ -93,6 +100,13 @@ services:
     - GATEWAY_PREFIX=gateway
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
   load_balancer:
     build:
       context: .
@@ -149,6 +163,15 @@ services:
     - VOCABULARY_EXTRACTOR_PREFIX=raw_abstracts
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
+    volumes:
+    - ./data/state/column_filter_0:/app/state
   column_filter_1:
     build:
       context: .
@@ -170,6 +193,15 @@ services:
     - VOCABULARY_EXTRACTOR_PREFIX=raw_abstracts
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
+    volumes:
+    - ./data/state/column_filter_1:/app/state
   vocabulary_extractor_0:
     build:
       context: .
@@ -197,6 +229,15 @@ services:
     - COLUMN_FILTER_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
+    volumes:
+    - ./data/state/vocabulary_extractor_0:/app/state
   vocabulary_extractor_1:
     build:
       context: .
@@ -224,6 +265,15 @@ services:
     - COLUMN_FILTER_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
+    volumes:
+    - ./data/state/vocabulary_extractor_1:/app/state
   shared_words_aggregator_0:
     build:
       context: .
@@ -242,6 +292,15 @@ services:
     - VOCABULARY_EXTRACTOR_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
+    volumes:
+    - ./data/state/shared_words_aggregator_0:/app/state
   shared_words_aggregator_1:
     build:
       context: .
@@ -260,6 +319,15 @@ services:
     - VOCABULARY_EXTRACTOR_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
+    volumes:
+    - ./data/state/shared_words_aggregator_1:/app/state
   year_splitter_0:
     build:
       context: .
@@ -283,6 +351,15 @@ services:
     - VOCABULARY_EXTRACTOR_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
+    volumes:
+    - ./data/state/year_splitter_0:/app/state
   year_splitter_1:
     build:
       context: .
@@ -306,6 +383,15 @@ services:
     - VOCABULARY_EXTRACTOR_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
+    volumes:
+    - ./data/state/year_splitter_1:/app/state
   old_articles_averager_0:
     build:
       context: .
@@ -324,6 +410,15 @@ services:
     - MOM_PORT=5672
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
+    volumes:
+    - ./data/state/old_articles_averager_0:/app/state
   old_articles_averager_1:
     build:
       context: .
@@ -342,6 +437,15 @@ services:
     - MOM_PORT=5672
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
+    volumes:
+    - ./data/state/old_articles_averager_1:/app/state
   above_average_filter_0:
     build:
       context: .
@@ -362,6 +466,15 @@ services:
     - BATCH_SIZE=1000
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
+    volumes:
+    - ./data/state/above_average_filter_0:/app/state
   above_average_filter_1:
     build:
       context: .
@@ -382,6 +495,15 @@ services:
     - BATCH_SIZE=1000
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
+    volumes:
+    - ./data/state/above_average_filter_1:/app/state
   year_filter_0:
     build:
       context: .
@@ -405,6 +527,15 @@ services:
     - COLUMN_FILTER_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
+    volumes:
+    - ./data/state/year_filter_0:/app/state
   year_filter_1:
     build:
       context: .
@@ -428,6 +559,15 @@ services:
     - COLUMN_FILTER_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
+    volumes:
+    - ./data/state/year_filter_1:/app/state
   english_filter_0:
     build:
       context: .
@@ -446,6 +586,15 @@ services:
     - YEAR_FILTER_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
+    volumes:
+    - ./data/state/english_filter_0:/app/state
   english_filter_1:
     build:
       context: .
@@ -464,6 +613,15 @@ services:
     - YEAR_FILTER_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
+    volumes:
+    - ./data/state/english_filter_1:/app/state
   bio_filter_0:
     build:
       context: .
@@ -482,6 +640,15 @@ services:
     - YEAR_FILTER_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
+    volumes:
+    - ./data/state/bio_filter_0:/app/state
   bio_filter_1:
     build:
       context: .
@@ -500,6 +667,15 @@ services:
     - YEAR_FILTER_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
+    volumes:
+    - ./data/state/bio_filter_1:/app/state
   image_downloader_0:
     build:
       context: .
@@ -510,6 +686,7 @@ services:
     - q2_aggregator_1
     volumes:
     - /app/storage/image_downloader:/app/storage/image_downloader
+    - ./data/state/image_downloader_0:/app/state
     environment:
     - ID=0
     - MOM_HOST=rabbitmq
@@ -525,6 +702,13 @@ services:
     - STORAGE_DIR=/app/storage/image_downloader
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
   image_downloader_1:
     build:
       context: .
@@ -535,6 +719,7 @@ services:
     - q2_aggregator_1
     volumes:
     - /app/storage/image_downloader:/app/storage/image_downloader
+    - ./data/state/image_downloader_1:/app/state
     environment:
     - ID=1
     - MOM_HOST=rabbitmq
@@ -550,6 +735,13 @@ services:
     - STORAGE_DIR=/app/storage/image_downloader
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
   partial_top_aggregator_0:
     build:
       context: .
@@ -568,6 +760,15 @@ services:
     - VOCABULARY_EXTRACTOR_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
+    volumes:
+    - ./data/state/partial_top_aggregator_0:/app/state
   partial_top_aggregator_1:
     build:
       context: .
@@ -586,6 +787,15 @@ services:
     - VOCABULARY_EXTRACTOR_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
+    volumes:
+    - ./data/state/partial_top_aggregator_1:/app/state
   q1_aggregator_0:
     build:
       context: .
@@ -596,6 +806,7 @@ services:
     - gateway_1
     volumes:
     - ./data/storage/q1_0:/app/storage
+    - ./data/state/q1_aggregator_0:/app/state
     environment:
     - ID=0
     - MOM_HOST=rabbitmq
@@ -606,6 +817,13 @@ services:
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
     - ENGLISH_FILTER_AMOUNT=2
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
   q1_aggregator_1:
     build:
       context: .
@@ -616,6 +834,7 @@ services:
     - gateway_1
     volumes:
     - ./data/storage/q1_1:/app/storage
+    - ./data/state/q1_aggregator_1:/app/state
     environment:
     - ID=1
     - MOM_HOST=rabbitmq
@@ -626,6 +845,13 @@ services:
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
     - ENGLISH_FILTER_AMOUNT=2
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
   q2_aggregator_0:
     build:
       context: .
@@ -636,6 +862,7 @@ services:
     - gateway_1
     volumes:
     - ./data/storage/q2_0:/app/storage
+    - ./data/state/q2_aggregator_0:/app/state
     environment:
     - ID=0
     - MOM_HOST=rabbitmq
@@ -646,6 +873,13 @@ services:
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
     - IMAGE_DOWNLOADER_AMOUNT=2
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
   q2_aggregator_1:
     build:
       context: .
@@ -656,6 +890,7 @@ services:
     - gateway_1
     volumes:
     - ./data/storage/q2_1:/app/storage
+    - ./data/state/q2_aggregator_1:/app/state
     environment:
     - ID=1
     - MOM_HOST=rabbitmq
@@ -666,6 +901,13 @@ services:
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
     - IMAGE_DOWNLOADER_AMOUNT=2
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
   q3_aggregator_0:
     build:
       context: .
@@ -676,6 +918,7 @@ services:
     - gateway_1
     volumes:
     - ./data/storage/q3_0:/app/storage
+    - ./data/state/q3_aggregator_0:/app/state
     environment:
     - ID=0
     - MOM_HOST=rabbitmq
@@ -686,6 +929,13 @@ services:
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
     - SHARED_WORDS_AGGREGATOR_AMOUNT=2
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
   q3_aggregator_1:
     build:
       context: .
@@ -696,6 +946,7 @@ services:
     - gateway_1
     volumes:
     - ./data/storage/q3_1:/app/storage
+    - ./data/state/q3_aggregator_1:/app/state
     environment:
     - ID=1
     - MOM_HOST=rabbitmq
@@ -706,6 +957,13 @@ services:
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
     - SHARED_WORDS_AGGREGATOR_AMOUNT=2
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
   q4_aggregator_0:
     build:
       context: .
@@ -716,6 +974,7 @@ services:
     - gateway_1
     volumes:
     - ./data/storage/q4_0:/app/storage
+    - ./data/state/q4_aggregator_0:/app/state
     environment:
     - ID=0
     - MOM_HOST=rabbitmq
@@ -726,6 +985,13 @@ services:
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
     - PARTIAL_TOP_AGGREGATOR_AMOUNT=2
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
   q4_aggregator_1:
     build:
       context: .
@@ -736,6 +1002,7 @@ services:
     - gateway_1
     volumes:
     - ./data/storage/q4_1:/app/storage
+    - ./data/state/q4_aggregator_1:/app/state
     environment:
     - ID=1
     - MOM_HOST=rabbitmq
@@ -746,6 +1013,13 @@ services:
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
     - PARTIAL_TOP_AGGREGATOR_AMOUNT=2
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
   q5_aggregator_0:
     build:
       context: .
@@ -756,6 +1030,7 @@ services:
     - gateway_1
     volumes:
     - ./data/storage/q5_0:/app/storage
+    - ./data/state/q5_aggregator_0:/app/state
     environment:
     - ID=0
     - MOM_HOST=rabbitmq
@@ -766,6 +1041,13 @@ services:
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
     - ABOVE_AVERAGE_FILTER_AMOUNT=2
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
   q5_aggregator_1:
     build:
       context: .
@@ -776,6 +1058,7 @@ services:
     - gateway_1
     volumes:
     - ./data/storage/q5_1:/app/storage
+    - ./data/state/q5_aggregator_1:/app/state
     environment:
     - ID=1
     - MOM_HOST=rabbitmq
@@ -786,6 +1069,13 @@ services:
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
     - ABOVE_AVERAGE_FILTER_AMOUNT=2
+    - PREFETCH_COUNT=10
+    - COMMIT_BATCH_SIZE=10
+    - COMMIT_INTERVAL_MS=100
+    - FSYNC_ENABLED=False
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - DUPLICATE_SEND_PROB=0
   health_checker_0:
     build:
       context: .

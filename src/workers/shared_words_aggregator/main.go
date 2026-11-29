@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	errors "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 	aggregator "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/workers/shared_words_aggregator/shared_words_aggregator"
 )
@@ -59,7 +60,13 @@ func loadConfig() (aggregator.SharedWordsAggregatorConfig, error) {
 	}
 	showHeartbeatLogs := showHeartbeatLogsStr == "True"
 
+	persistenceConfig, err := nodeconfig.LoadPersistence()
+	if err != nil {
+		return aggregator.SharedWordsAggregatorConfig{}, err
+	}
+
 	return aggregator.SharedWordsAggregatorConfig{
+		Persistence:                 persistenceConfig,
 		Id:                          id,
 		MomHost:                     momHost,
 		MomPort:                     momPort,

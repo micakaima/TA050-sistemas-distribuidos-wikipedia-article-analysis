@@ -8,6 +8,7 @@ import (
 	"sync"
 	"syscall"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
 	qresults "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/querys_results"
@@ -27,6 +28,7 @@ type PartialTopAggregatorConfig struct {
 	VocabularyExtractorAmount  int
 	HeartbeatPort              string
 	ShowHeartbeatLogs          bool
+	Persistence                nodeconfig.Persistence
 }
 
 type PartialTopAggregatorWorker struct {
@@ -42,7 +44,7 @@ type PartialTopAggregatorWorker struct {
 }
 
 func New(config PartialTopAggregatorConfig) (*PartialTopAggregatorWorker, error) {
-	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort}
+	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch}
 
 	inputExchangeRoutingKey := []string{utils.GenerateRoutingKey(config.PartialTopAggregatorPrefix, config.Id)}
 	inputExchange, err := middleware.CreateExchangeMiddleware(config.PartialTopAggregatorPrefix, inputExchangeRoutingKey, connSettings)

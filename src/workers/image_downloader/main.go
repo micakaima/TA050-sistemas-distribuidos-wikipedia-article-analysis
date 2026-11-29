@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/workers/image_downloader/image_downloader"
 )
 
@@ -81,7 +82,13 @@ func loadConfig() (image_downloader.Config, error) {
 	}
 	showHeartbeatLogs := showHeartbeatLogsStr == "True"
 
+	persistenceConfig, err := nodeconfig.LoadPersistence()
+	if err != nil {
+		return image_downloader.Config{}, err
+	}
+
 	return image_downloader.Config{
+		Persistence:           persistenceConfig,
 		Id:                    id,
 		MomHost:               momHost,
 		MomPort:               momPort,

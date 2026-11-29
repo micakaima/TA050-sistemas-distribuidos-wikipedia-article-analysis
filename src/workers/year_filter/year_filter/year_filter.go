@@ -7,6 +7,7 @@ import (
 	"sync"
 	"syscall"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/logic"
 	generic "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/generic"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
@@ -28,6 +29,7 @@ type Config struct {
 	ColumnFilterAmount  int
 	HeartbeatPort       string
 	ShowHeartbeatLogs   bool
+	Persistence         nodeconfig.Persistence
 }
 
 type YearFilterWorker struct {
@@ -45,7 +47,7 @@ type YearFilterWorker struct {
 }
 
 func New(config Config) (*YearFilterWorker, error) {
-	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort}
+	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch}
 
 	inputExchangeRoutingKey := []string{utils.GenerateRoutingKey(config.YearFilterPrefix, config.Id)}
 	inputExchange, err := middleware.CreateExchangeMiddleware(config.YearFilterPrefix, inputExchangeRoutingKey, connSettings)

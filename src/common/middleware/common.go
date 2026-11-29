@@ -10,18 +10,25 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
-const prefetchCount = 1
+const defaultPrefetchCount = 1
 const prefetchSize = 0
 
 type commonMiddleware struct {
 	connection  *amqp.Connection
 	channel     *amqp.Channel
 	consumerTag string
+	prefetch    int
 	sendMu      sync.Mutex
+	// ackMu serializa ack/nack, que pueden llamarse desde otra goroutine que la del consumo.
+	ackMu sync.Mutex
 }
 
 func (m *commonMiddleware) consume(queueName string, callbackFunc func(msg Message, ack func(), nack func())) error {
-	if err := m.channel.Qos(prefetchCount, prefetchSize, false); err != nil {
+	prefetch := m.prefetch
+	if prefetch <= 0 {
+		prefetch = defaultPrefetchCount
+	}
+	if err := m.channel.Qos(prefetch, prefetchSize, false); err != nil {
 		return fmt.Errorf("%w: %w", ErrMessageMiddlewareMessage, err)
 	}
 
@@ -57,8 +64,16 @@ func (m *commonMiddleware) consume(queueName string, callbackFunc func(msg Messa
 			Body:     delivery.Body,
 		}
 		deliveryTag := delivery.DeliveryTag
-		ack := func() { _ = m.channel.Ack(deliveryTag, false) }
-		nack := func() { _ = m.channel.Nack(deliveryTag, false, true) }
+		ack := func() {
+			m.ackMu.Lock()
+			defer m.ackMu.Unlock()
+			_ = m.channel.Ack(deliveryTag, false)
+		}
+		nack := func() {
+			m.ackMu.Lock()
+			defer m.ackMu.Unlock()
+			_ = m.channel.Nack(deliveryTag, false, true)
+		}
 		callbackFunc(msg, ack, nack)
 	}
 

@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	errors "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 	averager "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/workers/old_articles_averager/old_articles_averager"
 )
@@ -57,7 +58,13 @@ func loadConfig() (averager.OldArticlesAveragerConfig, error) {
 	}
 	showHeartbeatLogs := showHeartbeatLogsStr == "True"
 
+	persistenceConfig, err := nodeconfig.LoadPersistence()
+	if err != nil {
+		return averager.OldArticlesAveragerConfig{}, err
+	}
+
 	return averager.OldArticlesAveragerConfig{
+		Persistence:               persistenceConfig,
 		Id:                        id,
 		MomHost:                   momHost,
 		MomPort:                   momPort,
