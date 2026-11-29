@@ -281,6 +281,13 @@ func (gateway *Gateway) handleEOF(client clientregistry.ClientState, ingest *ing
 }
 
 func (gateway *Gateway) handleClientResponse(msg middleware.Message, ack func(), nack func()) {
+	// El cierre del cliente depende de las queries distintas entregadas, no de contar EOFs.
+	// Los EOF de los aggregators pueden llegar con el cliente ya cerrado.
+	if msg.MsgCode == messages.EOFCode {
+		ack()
+		return
+	}
+
 	clientState, ok := gateway.registry.Get(msg.ClientID)
 	if !ok {
 		slog.Warn("No client is target for this message", "clientID", msg.ClientID, "msgCode", msg.MsgCode)
@@ -291,9 +298,6 @@ func (gateway *Gateway) handleClientResponse(msg middleware.Message, ack func(),
 	switch msg.MsgCode {
 	case messages.ResultCode:
 		gateway.handleQueryResult(msg, clientState, ack, nack)
-	case messages.EOFCode:
-		// El cierre del cliente depende de las queries distintas entregadas, no de contar EOFs.
-		ack()
 	default:
 		slog.Debug("Received unexpected inner message code")
 		nack()
