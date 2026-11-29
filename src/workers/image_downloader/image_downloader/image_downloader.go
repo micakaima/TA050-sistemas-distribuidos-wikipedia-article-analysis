@@ -32,7 +32,7 @@ type Config struct {
 
 type ImageDownloaderWorker struct {
 	inputExchange      middleware.Middleware
-	outputQueue        middleware.Middleware
+	outputExchange     middleware.ExchangeMiddleware
 	recvEofCountMap    map[uint64]int
 	bioFilterAmount    int
 	downloader         *logic.Downloader
@@ -74,14 +74,14 @@ func New(config Config) (*ImageDownloaderWorker, error) {
 	})
 	if err != nil {
 		inputExchange.Close()
-		outputQueue.Close()
+		outputExchange.Close()
 		heartbeatResponder.Stop()
 		return nil, err
 	}
 
 	return &ImageDownloaderWorker{
 		inputExchange:      inputExchange,
-		outputQueue:        outputQueue,
+		outputExchange:     outputExchange,
 		recvEofCountMap:    map[uint64]int{},
 		bioFilterAmount:    config.BioFilterAmount,
 		downloader:         downloader,

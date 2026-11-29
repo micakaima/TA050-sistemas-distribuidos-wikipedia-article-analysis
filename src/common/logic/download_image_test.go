@@ -2,37 +2,45 @@ package logic
 
 import (
 	"bytes"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	generic "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/generic"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 )
 
-func TestDownloadImage_DirectURL(t *testing.T) {
-	expectedImg := []byte("real-image-payload-png")
+func newTestDownloader(t *testing.T, storageDir string) *Downloader {
+	t.Helper()
+	downloader, err := NewDownloader(DownloaderConfig{
+		MaxRetries:    1,
+		ClientTimeout: 2,
+		UserAgent:     "TestAgent",
+		TimeLimit:     2,
+		StorageDir:    storageDir,
+	})
+	if err != nil {
+		t.Fatalf("Failed to create downloader: %v", err)
+	}
+	return downloader
+}
 
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(expectedImg)
-	}))
-	defer ts.Close()
-
-	articleID := "99999"
+func assertDownloadedImage(t *testing.T, downloader *Downloader, imageURL string, expectedImg []byte) {
+	t.Helper()
 	batch := generic.Batch[*messages.ImageCandidate]{
 		Items: []*messages.ImageCandidate{
 			{
-				ArticleID: articleID,
-				ImageURL:  ts.URL,
-				Name:      "Direct Image Article",
-				URL:       "https://en.wikipedia.org/wiki/Direct_Test",
+				ArticleID: "99999",
+				ImageURL:  imageURL,
+				Name:      "Test Article",
+				URL:       "https://en.wikipedia.org/wiki/Test",
 			},
 		},
 	}
 
-	res := DownloadImage(batch, 1, 2, "TestAgent")
+	res := downloader.DownloadBatch(batch)
 	if res.ResultArticles.Len() != 1 {
 		t.Fatalf("Expected 1 result, got %d", res.ResultArticles.Len())
 	}
@@ -45,47 +53,27 @@ func TestDownloadImage_DirectURL(t *testing.T) {
 	}
 }
 
-func TestDownloadImage_WikipediaSummary(t *testing.T) {
-	expectedImg := []byte("thumbnail-payload-jpg")
+func TestDownloadBatch_DirectURL(t *testing.T) {
+	expectedImg := []byte("real-image-payload-png")
 
-	imgServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(expectedImg)
 	}))
-	defer imgServer.Close()
+	defer ts.Close()
 
-	summaryServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		resp := WikiSummaryResponse{
-			Thumbnail: &struct {
-				Source string `json:"source"`
-			}{Source: imgServer.URL},
-		}
-		_ = json.NewEncoder(w).Encode(resp)
-	}))
-	defer summaryServer.Close()
+	assertDownloadedImage(t, newTestDownloader(t, t.TempDir()), ts.URL, expectedImg)
+}
 
-	// Direct download test
-	articleID := "12345"
-	batch := generic.Batch[*messages.ImageCandidate]{
-		Items: []*messages.ImageCandidate{
-			{
-				ArticleID: articleID,
-				ImageURL:  imgServer.URL,
-				Name:      "Summary Image Article",
-				URL:       "https://en.wikipedia.org/wiki/Summary_Test",
-			},
-		},
+func TestDownloadBatch_LocalFallback(t *testing.T) {
+	expectedImg := []byte("fallback-payload")
+
+	ts := httptest.NewServer(http.NotFoundHandler())
+	defer ts.Close()
+
+	storageDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(storageDir, "99999.bin"), expectedImg, 0644); err != nil {
+		t.Fatalf("Failed to write fallback file: %v", err)
 	}
 
-	res := DownloadImage(batch, 1, 2, "TestAgent")
-	if res.ResultArticles.Len() != 1 {
-		t.Fatalf("Expected 1 result, got %d", res.ResultArticles.Len())
-	}
-	item := res.ResultArticles.Items[0]
-	if item.Error != "" {
-		t.Errorf("Expected no error, got %s", item.Error)
-	}
-	if !bytes.Equal(item.ImageBytes, expectedImg) {
-		t.Errorf("Image bytes mismatch")
-	}
+	assertDownloadedImage(t, newTestDownloader(t, storageDir), ts.URL, expectedImg)
 }
