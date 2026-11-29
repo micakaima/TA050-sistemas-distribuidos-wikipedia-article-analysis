@@ -24,6 +24,7 @@ type Config struct {
 	ImageDownloaderPrefix string
 	YearFilterAmount      int
 	HeartbeatPort         string
+	ShowHeartbeatLogs     bool
 }
 
 type BioFilterWorker struct {
@@ -49,7 +50,7 @@ func New(config Config) (*BioFilterWorker, error) {
 		inputExchange.Close()
 		return nil, err
 	}
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		inputExchange.Close()
 		outputExchange.Close()

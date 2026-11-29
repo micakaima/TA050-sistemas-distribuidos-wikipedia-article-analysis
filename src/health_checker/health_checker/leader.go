@@ -142,7 +142,7 @@ func (r *LeaderRole) getTargetNodes() []string {
 		targetHosts = append(targetHosts, host)
 		r.monitoredNodes[host] = NodePeer
 	}
-	if len(r.hc.monitoredNodes) > 0 {
+	if r.hc.config.MonitorServiceNodes && len(r.hc.monitoredNodes) > 0 {
 		for _, host := range r.hc.monitoredNodes {
 			targetHosts = append(targetHosts, host)
 			r.monitoredNodes[host] = NodeService

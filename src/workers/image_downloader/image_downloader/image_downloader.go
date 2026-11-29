@@ -28,6 +28,7 @@ type Config struct {
 	TimeLimit             int
 	StorageDir            string
 	HeartbeatPort         string
+	ShowHeartbeatLogs     bool
 }
 
 type ImageDownloaderWorker struct {
@@ -58,7 +59,7 @@ func New(config Config) (*ImageDownloaderWorker, error) {
 		return nil, err
 	}
 
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		inputExchange.Close()
 		outputExchange.Close()

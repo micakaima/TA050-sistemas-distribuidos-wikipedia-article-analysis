@@ -22,6 +22,7 @@ type OldArticlesAveragerConfig struct {
 	AboveAverageFilterPrefix  string
 	YearSplitterAmount        int
 	HeartbeatPort             string
+	ShowHeartbeatLogs         bool
 }
 
 type OldArticlesAveragerWorker struct {
@@ -55,7 +56,7 @@ func New(config OldArticlesAveragerConfig) (*OldArticlesAveragerWorker, error) {
 		return nil, err
 	}
 
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		inputExchange.Close()
 		outputExchange.Close()

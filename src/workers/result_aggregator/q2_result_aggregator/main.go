@@ -56,6 +56,12 @@ func loadConfig() (aggregator.Config[*qresults.ImageArticle], error) {
 		return aggregator.Config[*qresults.ImageArticle]{}, errors.New("HEART_BEAT_PORT environment variable is required")
 	}
 
+	showHeartbeatLogsStr := os.Getenv("SHOW_HEARTBEAT_LOGS")
+	if showHeartbeatLogsStr == "" {
+		return aggregator.Config[*qresults.ImageArticle]{}, errors.New("SHOW_HEARTBEAT_LOGS environment variable is required")
+	}
+	showHeartbeatLogs := showHeartbeatLogsStr == "True"
+
 	return aggregator.Config[*qresults.ImageArticle]{
 		Id:                  id,
 		MomHost:             momHost,
@@ -68,6 +74,7 @@ func loadConfig() (aggregator.Config[*qresults.ImageArticle], error) {
 		ExpectedEOFs:        expectedEOFs,
 		GatewayPrefix:       gatewayPrefix,
 		HeartbeatPort:       heartbeatPort,
+		ShowHeartbeatLogs:   showHeartbeatLogs,
 		Handler:             &qresults.Q2Result{},
 	}, nil
 

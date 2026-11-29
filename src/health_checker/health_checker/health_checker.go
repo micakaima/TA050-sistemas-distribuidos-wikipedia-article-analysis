@@ -50,6 +50,8 @@ type HealthCheckerConfig struct {
 	CoordinatorTimeout        int
 	BaseLeaderDeadTimeout     int
 	InitialWaitTime           int
+	MonitorServiceNodes       bool
+	ShowHeartbeatLogs         bool
 }
 
 // Nodo Health Checker: Se encarga de monitorear a los demas nodos del sistema, levantandolos

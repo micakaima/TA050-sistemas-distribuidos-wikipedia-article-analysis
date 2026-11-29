@@ -82,6 +82,18 @@ func loadConfig() (checker.HealthCheckerConfig, error) {
 		return checker.HealthCheckerConfig{}, fmt.Errorf(errors.ConfigSetupError, "INITIAL_WAIT_TIME_SEC")
 	}
 
+	monitorServiceNodesStr := os.Getenv("MONITOR_SERVICE_NODES")
+	if monitorServiceNodesStr == "" {
+		return checker.HealthCheckerConfig{}, fmt.Errorf(errors.ConfigSetupError, "MONITOR_SERVICE_NODES")
+	}
+	monitorServiceNodes := monitorServiceNodesStr == "True"
+
+	showHeartbeatLogsStr := os.Getenv("SHOW_HEARTBEAT_LOGS")
+	if showHeartbeatLogsStr == "" {
+		return checker.HealthCheckerConfig{}, fmt.Errorf(errors.ConfigSetupError, "SHOW_HEARTBEAT_LOGS")
+	}
+	showHeartbeatLogs := showHeartbeatLogsStr == "True"
+
 	nodes := os.Getenv("MONITORED_NODES")
 	if nodes == "" {
 		return checker.HealthCheckerConfig{}, fmt.Errorf(errors.ConfigSetupError, "MONITORED_NODES")
@@ -111,6 +123,8 @@ func loadConfig() (checker.HealthCheckerConfig, error) {
 		CoordinatorTimeout:        coordinatorTimeout,
 		BaseLeaderDeadTimeout:     baseLeaderDeadTimeout,
 		InitialWaitTime:           initialWaitTime,
+		MonitorServiceNodes:       monitorServiceNodes,
+		ShowHeartbeatLogs:         showHeartbeatLogs,
 	}, nil
 }
 

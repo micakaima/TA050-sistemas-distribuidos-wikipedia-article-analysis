@@ -28,6 +28,7 @@ type AboveAverageFilterConfig struct {
 	YearSplitterAmount              int
 	BatchSize                       int
 	HeartbeatPort                   string
+	ShowHeartbeatLogs               bool
 }
 
 type AboveAverageFilterWorker struct {
@@ -74,7 +75,7 @@ func New(config AboveAverageFilterConfig) (*AboveAverageFilterWorker, error) {
 		return nil, err
 	}
 
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		dataInputExchange.Close()
 		averageInputExchange.Close()

@@ -61,6 +61,12 @@ func loadConfig() (abovefilter.AboveAverageFilterConfig, error) {
 		return abovefilter.AboveAverageFilterConfig{}, fmt.Errorf(errors.ConfigSetupError, "HEART_BEAT_PORT")
 	}
 
+	showHeartbeatLogsStr := os.Getenv("SHOW_HEARTBEAT_LOGS")
+	if showHeartbeatLogsStr == "" {
+		return abovefilter.AboveAverageFilterConfig{}, fmt.Errorf(errors.ConfigSetupError, "SHOW_HEARTBEAT_LOGS")
+	}
+	showHeartbeatLogs := showHeartbeatLogsStr == "True"
+
 	return abovefilter.AboveAverageFilterConfig{
 		Id:                              id,
 		MomHost:                         momHost,
@@ -72,6 +78,7 @@ func loadConfig() (abovefilter.AboveAverageFilterConfig, error) {
 		YearSplitterAmount:              yearSplitterAmount,
 		BatchSize:                       batchSize,
 		HeartbeatPort:                   heartbeatPort,
+		ShowHeartbeatLogs:               showHeartbeatLogs,
 	}, nil
 }
 

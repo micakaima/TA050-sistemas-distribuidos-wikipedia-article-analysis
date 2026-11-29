@@ -38,7 +38,7 @@ func (r *FollowerRole) Start() {
 	if r.leaderId == int32(r.hc.config.Id) {
 		return
 	}
-	responder, err := NewHeartbeatResponder(r.hc.config.Id, r.hc.config.HeartBeatPort, r.onPing)
+	responder, err := NewHeartbeatResponder(r.hc.config.Id, r.hc.config.HeartBeatPort, r.hc.config.ShowHeartbeatLogs, r.onPing)
 	if err != nil {
 		slog.Debug("While creating Health Responder", "err", err)
 		return
@@ -72,7 +72,9 @@ func (r *FollowerRole) monitorLeaderLoop() {
 		case <-r.hc.done:
 			return
 		case <-r.leaderAliveUpdateCh:
-			slog.Info("Received Leader Update. Reseting Timer...")
+			if r.hc.config.ShowHeartbeatLogs {
+				slog.Info("Received Leader Update. Reseting Timer...")
+			}
 			resetTimer(timer, timeout)
 		case <-timer.C:
 			if r.hc.leaderId.Load() != r.leaderId {

@@ -66,6 +66,12 @@ func loadConfig() (ysplitter.YearSplitterConfig, error) {
 		return ysplitter.YearSplitterConfig{}, fmt.Errorf(errors.ConfigSetupError, "HEART_BEAT_PORT")
 	}
 
+	showHeartbeatLogsStr := os.Getenv("SHOW_HEARTBEAT_LOGS")
+	if showHeartbeatLogsStr == "" {
+		return ysplitter.YearSplitterConfig{}, fmt.Errorf(errors.ConfigSetupError, "SHOW_HEARTBEAT_LOGS")
+	}
+	showHeartbeatLogs := showHeartbeatLogsStr == "True"
+
 	return ysplitter.YearSplitterConfig{
 		Id:                        id,
 		MomHost:                   momHost,
@@ -78,6 +84,7 @@ func loadConfig() (ysplitter.YearSplitterConfig, error) {
 		AboveAverageFilterAmount:  aboveAverageFilterAmount,
 		AboveAverageFilterPrefix:  aboveAverageFilterPrefix,
 		HeartbeatPort:             heartbeatPort,
+		ShowHeartbeatLogs:         showHeartbeatLogs,
 	}, nil
 
 }

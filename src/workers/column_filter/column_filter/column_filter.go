@@ -26,6 +26,7 @@ type Config struct {
 	VocabularyExtractorAmount int
 	VocabularyExtractorPrefix string
 	HeartbeatPort             string
+	ShowHeartbeatLogs         bool
 }
 
 type ColumnFilterWorker struct {
@@ -58,7 +59,7 @@ func New(config Config) (*ColumnFilterWorker, error) {
 		outputExchangeQ1ToQ2.Close()
 		return nil, err
 	}
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		inputExchange.Close()
 		outputExchangeQ1ToQ2.Close()

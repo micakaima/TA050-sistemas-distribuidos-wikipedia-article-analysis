@@ -26,6 +26,7 @@ type PartialTopAggregatorConfig struct {
 	Q4AggregatorAmount         int
 	VocabularyExtractorAmount  int
 	HeartbeatPort              string
+	ShowHeartbeatLogs          bool
 }
 
 type PartialTopAggregatorWorker struct {
@@ -55,7 +56,7 @@ func New(config PartialTopAggregatorConfig) (*PartialTopAggregatorWorker, error)
 		return nil, err
 	}
 
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		inputExchange.Close()
 		outputExchange.Close()

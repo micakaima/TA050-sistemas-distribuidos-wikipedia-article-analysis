@@ -51,6 +51,12 @@ func loadConfig() (averager.OldArticlesAveragerConfig, error) {
 		return averager.OldArticlesAveragerConfig{}, fmt.Errorf(errors.ConfigSetupError, "HEART_BEAT_PORT")
 	}
 
+	showHeartbeatLogsStr := os.Getenv("SHOW_HEARTBEAT_LOGS")
+	if showHeartbeatLogsStr == "" {
+		return averager.OldArticlesAveragerConfig{}, fmt.Errorf(errors.ConfigSetupError, "SHOW_HEARTBEAT_LOGS")
+	}
+	showHeartbeatLogs := showHeartbeatLogsStr == "True"
+
 	return averager.OldArticlesAveragerConfig{
 		Id:                        id,
 		MomHost:                   momHost,
@@ -60,6 +66,7 @@ func loadConfig() (averager.OldArticlesAveragerConfig, error) {
 		AboveAverageFilterPrefix:  aboveAverageFilterPrefix,
 		YearSplitterAmount:        yearSplitterAmount,
 		HeartbeatPort:             heartbeatPort,
+		ShowHeartbeatLogs:         showHeartbeatLogs,
 	}, nil
 }
 

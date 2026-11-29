@@ -76,6 +76,12 @@ func loadConfig() (vextractor.VocabularyExtractorConfig, error) {
 		return vextractor.VocabularyExtractorConfig{}, fmt.Errorf(errors.ConfigSetupError, "HEART_BEAT_PORT")
 	}
 
+	showHeartbeatLogsStr := os.Getenv("SHOW_HEARTBEAT_LOGS")
+	if showHeartbeatLogsStr == "" {
+		return vextractor.VocabularyExtractorConfig{}, fmt.Errorf(errors.ConfigSetupError, "SHOW_HEARTBEAT_LOGS")
+	}
+	showHeartbeatLogs := showHeartbeatLogsStr == "True"
+
 	return vextractor.VocabularyExtractorConfig{
 		Id:                          id,
 		MomHost:                     momHost,
@@ -89,6 +95,7 @@ func loadConfig() (vextractor.VocabularyExtractorConfig, error) {
 		YearSplitterPrefix:          yearSplitterPrefix,
 		ColumnFilterAmount:          columnFilterAmount,
 		HeartbeatPort:               heartbeatPort,
+		ShowHeartbeatLogs:           showHeartbeatLogs,
 	}, nil
 }
 

@@ -47,7 +47,9 @@
         "max_missed_heartbeats": 3,
         "coordinator_timeout_sec": 5,
         "leader_dead_timeout_sec": 5,
-        "initial_wait_time_sec": 10
+        "initial_wait_time_sec": 10,
+        "monitor_service_nodes": true,
+        "show_heartbeat_logs": true
     },
     "output_filename": "docker-compose.yaml"
 }

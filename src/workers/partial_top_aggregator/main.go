@@ -53,6 +53,12 @@ func loadConfig() (aggregator.PartialTopAggregatorConfig, error) {
 		return aggregator.PartialTopAggregatorConfig{}, fmt.Errorf(errors.ConfigSetupError, "HEART_BEAT_PORT")
 	}
 
+	showHeartbeatLogsStr := os.Getenv("SHOW_HEARTBEAT_LOGS")
+	if showHeartbeatLogsStr == "" {
+		return aggregator.PartialTopAggregatorConfig{}, fmt.Errorf(errors.ConfigSetupError, "SHOW_HEARTBEAT_LOGS")
+	}
+	showHeartbeatLogs := showHeartbeatLogsStr == "True"
+
 	return aggregator.PartialTopAggregatorConfig{
 		Id:                         id,
 		MomHost:                    momHost,
@@ -62,6 +68,7 @@ func loadConfig() (aggregator.PartialTopAggregatorConfig, error) {
 		Q4AggregatorAmount:         q4AggregatorAmount,
 		VocabularyExtractorAmount:  vocabularyExtractorAmount,
 		HeartbeatPort:              heartbeatPort,
+		ShowHeartbeatLogs:          showHeartbeatLogs,
 	}, nil
 }
 

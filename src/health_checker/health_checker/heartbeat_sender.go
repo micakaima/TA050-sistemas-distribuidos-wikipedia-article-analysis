@@ -33,6 +33,7 @@ type HeartbeatSender struct {
 	mutex               sync.Mutex
 	wg                  sync.WaitGroup
 	running             atomic.Bool
+	showHeartbeatLogs   bool
 }
 
 func NewHeartbeatSender(config HealthCheckerConfig, targetHosts []string, onNodeDead func(nodeName string)) *HeartbeatSender {
@@ -44,6 +45,7 @@ func NewHeartbeatSender(config HealthCheckerConfig, targetHosts []string, onNode
 		heartbeatTimeout:    config.HeartbeatTimeoutSec,
 		maxMissedHeartbeats: config.MaxMissedHeartbeats,
 		onNodeDead:          onNodeDead,
+		showHeartbeatLogs:   config.ShowHeartbeatLogs,
 	}
 }
 
@@ -140,7 +142,9 @@ func (s *HeartbeatSender) sendSingleHeartbeat(target Target, nodeName string) er
 	if recvPkt.MsgCode != external.Ack {
 		return errors.New("Unexpected Message Code")
 	}
-	slog.Info(fmt.Sprintf("Sent Heartbeat message to: %s", nodeName))
+	if s.showHeartbeatLogs {
+		slog.Info(fmt.Sprintf("Sent Heartbeat message to: %s", nodeName))
+	}
 	return nil
 }
 

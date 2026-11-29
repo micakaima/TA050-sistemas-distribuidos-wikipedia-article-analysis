@@ -29,6 +29,7 @@ type YearSplitterConfig struct {
 	AboveAverageFilterAmount  int
 	AboveAverageFilterPrefix  string
 	HeartbeatPort             string
+	ShowHeartbeatLogs         bool
 }
 
 type YearSplitterWorker struct {
@@ -66,7 +67,7 @@ func New(config YearSplitterConfig) (*YearSplitterWorker, error) {
 		return nil, err
 	}
 
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		inputExchange.Close()
 		outputExchangeOld.Close()

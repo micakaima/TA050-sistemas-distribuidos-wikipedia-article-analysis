@@ -53,6 +53,12 @@ func loadConfig() (aggregator.SharedWordsAggregatorConfig, error) {
 		return aggregator.SharedWordsAggregatorConfig{}, fmt.Errorf(errors.ConfigSetupError, "HEART_BEAT_PORT")
 	}
 
+	showHeartbeatLogsStr := os.Getenv("SHOW_HEARTBEAT_LOGS")
+	if showHeartbeatLogsStr == "" {
+		return aggregator.SharedWordsAggregatorConfig{}, fmt.Errorf(errors.ConfigSetupError, "SHOW_HEARTBEAT_LOGS")
+	}
+	showHeartbeatLogs := showHeartbeatLogsStr == "True"
+
 	return aggregator.SharedWordsAggregatorConfig{
 		Id:                          id,
 		MomHost:                     momHost,
@@ -62,6 +68,7 @@ func loadConfig() (aggregator.SharedWordsAggregatorConfig, error) {
 		Q3AggregatorAmount:          q3AggregatorAmount,
 		VocabularyExtractorAmount:   vocabularyExtractorAmount,
 		HeartbeatPort:               heartbeatPort,
+		ShowHeartbeatLogs:           showHeartbeatLogs,
 	}, nil
 }
 

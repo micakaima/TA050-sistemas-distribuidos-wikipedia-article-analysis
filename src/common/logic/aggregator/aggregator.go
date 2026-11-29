@@ -29,6 +29,7 @@ type Config[T generic.SerializableMessage] struct {
 	Handler             qresults.QueryResultHandler[T]
 	GatewayPrefix       string
 	HeartbeatPort       string
+	ShowHeartbeatLogs   bool
 }
 
 type Aggregator[T generic.SerializableMessage] struct {
@@ -63,7 +64,7 @@ func New[T generic.SerializableMessage](config Config[T]) (*Aggregator[T], error
 		return nil, err
 	}
 
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		inputExchange.Close()
 		outputExchange.Close()

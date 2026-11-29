@@ -66,6 +66,12 @@ func loadConfig() (year_filter.Config, error) {
 		return year_filter.Config{}, errors.New("HEART_BEAT_PORT environment variable is required")
 	}
 
+	showHeartbeatLogsStr := os.Getenv("SHOW_HEARTBEAT_LOGS")
+	if showHeartbeatLogsStr == "" {
+		return year_filter.Config{}, errors.New("SHOW_HEARTBEAT_LOGS environment variable is required")
+	}
+	showHeartbeatLogs := showHeartbeatLogsStr == "True"
+
 	return year_filter.Config{
 		Id:                  id,
 		MomHost:             momHost,
@@ -78,6 +84,7 @@ func loadConfig() (year_filter.Config, error) {
 		Year:                year,
 		ColumnFilterAmount:  columnFilterAmount,
 		HeartbeatPort:       heartbeatPort,
+		ShowHeartbeatLogs:   showHeartbeatLogs,
 	}, nil
 }
 

@@ -55,6 +55,12 @@ func loadConfig() (column_filter.Config, error) {
 		return column_filter.Config{}, errors.New("HEART_BEAT_PORT environment variable is required")
 	}
 
+	showHeartbeatLogsStr := os.Getenv("SHOW_HEARTBEAT_LOGS")
+	if showHeartbeatLogsStr == "" {
+		return column_filter.Config{}, errors.New("SHOW_HEARTBEAT_LOGS environment variable is required")
+	}
+	showHeartbeatLogs := showHeartbeatLogsStr == "True"
+
 	return column_filter.Config{
 		Id:                        id,
 		MomHost:                   momHost,
@@ -65,6 +71,7 @@ func loadConfig() (column_filter.Config, error) {
 		VocabularyExtractorAmount: vocabularyExtractorAmount,
 		VocabularyExtractorPrefix: vocabularyExtractorPrefix,
 		HeartbeatPort:             heartbeatPort,
+		ShowHeartbeatLogs:         showHeartbeatLogs,
 	}, nil
 
 }

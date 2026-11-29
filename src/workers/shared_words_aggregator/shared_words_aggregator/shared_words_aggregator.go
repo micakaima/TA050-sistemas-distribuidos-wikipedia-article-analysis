@@ -23,6 +23,7 @@ type SharedWordsAggregatorConfig struct {
 	Q3AggregatorAmount          int
 	VocabularyExtractorAmount   int
 	HeartbeatPort               string
+	ShowHeartbeatLogs           bool
 }
 
 type SharedWordsAggregatorWorker struct {
@@ -57,7 +58,7 @@ func New(config SharedWordsAggregatorConfig) (*SharedWordsAggregatorWorker, erro
 		return nil, err
 	}
 
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		inputExchange.Close()
 		outputExchange.Close()

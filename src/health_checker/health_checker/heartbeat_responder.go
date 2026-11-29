@@ -17,27 +17,29 @@ import (
 // Sirve tanto para utilizarse dentro los nodos monitoreados, como para los nodos peer del cluster
 // de Health Checkers.
 type HeartbeatResponder struct {
-	id      int
-	addr    *net.UDPAddr
-	conn    *net.UDPConn
-	onPing  func()
-	done    chan struct{}
-	mutex   sync.Mutex
-	wg      sync.WaitGroup
-	running atomic.Bool
+	id                int
+	addr              *net.UDPAddr
+	conn              *net.UDPConn
+	onPing            func()
+	done              chan struct{}
+	mutex             sync.Mutex
+	wg                sync.WaitGroup
+	running           atomic.Bool
+	showHeartbeatLogs bool
 }
 
-func NewHeartbeatResponder(id int, heartbeatPort string, onPing func()) (*HeartbeatResponder, error) {
+func NewHeartbeatResponder(id int, heartbeatPort string, showHeartbeatLogs bool, onPing func()) (*HeartbeatResponder, error) {
 	addr, err := net.ResolveUDPAddr("udp", ":"+heartbeatPort)
 	if err != nil {
 		return nil, err
 	}
 	return &HeartbeatResponder{
-		id:     id,
-		addr:   addr,
-		onPing: onPing,
-		done:   make(chan struct{}),
-		mutex:  sync.Mutex{},
+		id:                id,
+		addr:              addr,
+		onPing:            onPing,
+		done:              make(chan struct{}),
+		mutex:             sync.Mutex{},
+		showHeartbeatLogs: showHeartbeatLogs,
 	}, nil
 }
 
@@ -101,6 +103,8 @@ func (r *HeartbeatResponder) listenHeartbeatsLoop() {
 			slog.Debug("While sending Heartbeat Ack message")
 			continue
 		}
-		slog.Info(fmt.Sprintf("Responded Ack to Heartbeat from: ID=%d", pkt.SenderID))
+		if r.showHeartbeatLogs {
+			slog.Info(fmt.Sprintf("Responded Ack to Heartbeat from: ID=%d", pkt.SenderID))
+		}
 	}
 }

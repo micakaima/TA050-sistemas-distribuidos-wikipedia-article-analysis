@@ -27,6 +27,7 @@ type Config struct {
 	Year                int
 	ColumnFilterAmount  int
 	HeartbeatPort       string
+	ShowHeartbeatLogs   bool
 }
 
 type YearFilterWorker struct {
@@ -65,7 +66,7 @@ func New(config Config) (*YearFilterWorker, error) {
 		return nil, err
 	}
 
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		inputExchange.Close()
 		outputExchangeEnglish.Close()

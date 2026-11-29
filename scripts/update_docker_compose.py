@@ -70,6 +70,7 @@ def generate_column_filter_containers(docker_compose, config):
                 f"VOCABULARY_EXTRACTOR_AMOUNT={config["cant_vocabulary_extractors"]}",
                 "VOCABULARY_EXTRACTOR_PREFIX=raw_abstracts",
                 f"HEART_BEAT_PORT={config["heartbeat_port"]}",
+                f"SHOW_HEARTBEAT_LOGS={config["show_heartbeat_logs"]}",
             ]
         }
 
@@ -98,6 +99,7 @@ def generate_year_filter_containers(docker_compose, config):
                 "YEAR=2020",
                 f"COLUMN_FILTER_AMOUNT={config["cant_column_filters"]}",
                 f"HEART_BEAT_PORT={config["heartbeat_port"]}",
+                f"SHOW_HEARTBEAT_LOGS={config["show_heartbeat_logs"]}",
             ]
         }
 
@@ -121,6 +123,7 @@ def generate_english_filter_containers(docker_compose, config):
                 f"Q1_AGGREGATOR_AMOUNT={config['cant_q1_aggregators']}",
                 f"YEAR_FILTER_AMOUNT={config['cant_year_filters']}",
                 f"HEART_BEAT_PORT={config["heartbeat_port"]}",
+                f"SHOW_HEARTBEAT_LOGS={config["show_heartbeat_logs"]}",
             ]
         }
 
@@ -144,6 +147,7 @@ def generate_bio_filter_containers(docker_compose, config):
                 "IMAGE_DOWNLOADER_PREFIX=biography_metadata",
                 f"YEAR_FILTER_AMOUNT={config['cant_year_filters']}",
                 f"HEART_BEAT_PORT={config["heartbeat_port"]}",
+                f"SHOW_HEARTBEAT_LOGS={config["show_heartbeat_logs"]}",
             ]
         }
 
@@ -174,6 +178,7 @@ def generate_image_downloader_containers(docker_compose, config):
                 f"TIME_LIMIT={config['time_limit']}",
                 f"STORAGE_DIR={config['storage_dir']}",
                 f"HEART_BEAT_PORT={config["heartbeat_port"]}",
+                f"SHOW_HEARTBEAT_LOGS={config["show_heartbeat_logs"]}",
             ]
         }
 
@@ -207,6 +212,7 @@ def generate_vocabulary_extractor_containers(docker_compose, config):
                 "YEAR_SPLITTER_PREFIX=year_splitter",
                 f"COLUMN_FILTER_AMOUNT={config['cant_column_filters']}",
                 f"HEART_BEAT_PORT={config["heartbeat_port"]}",
+                f"SHOW_HEARTBEAT_LOGS={config["show_heartbeat_logs"]}",
             ]
         }
 
@@ -232,6 +238,7 @@ def generate_above_average_filter_containers(docker_compose, config):
                 f"Q5_AGGREGATOR_AMOUNT={config['cant_q5_aggregators']}",
                 f"BATCH_SIZE={config['above_average_filter_batch_size']}",
                 f"HEART_BEAT_PORT={config["heartbeat_port"]}",
+                f"SHOW_HEARTBEAT_LOGS={config["show_heartbeat_logs"]}",
             ]
         }
 
@@ -255,6 +262,7 @@ def generate_old_articles_averager_containers(docker_compose, config):
                 "MOM_HOST=rabbitmq",
                 "MOM_PORT=5672",
                 f"HEART_BEAT_PORT={config["heartbeat_port"]}",
+                f"SHOW_HEARTBEAT_LOGS={config["show_heartbeat_logs"]}",
             ]
         }
 
@@ -278,6 +286,7 @@ def generate_shared_words_aggregator_containers(docker_compose, config):
                 "MOM_PORT=5672",
                 f"VOCABULARY_EXTRACTOR_AMOUNT={config['cant_vocabulary_extractors']}",
                 f"HEART_BEAT_PORT={config["heartbeat_port"]}",
+                f"SHOW_HEARTBEAT_LOGS={config["show_heartbeat_logs"]}",
             ]
         }
 
@@ -301,6 +310,7 @@ def generate_partial_top_aggregator_containers(docker_compose, config):
                 "MOM_PORT=5672",
                 f"VOCABULARY_EXTRACTOR_AMOUNT={config['cant_vocabulary_extractors']}",
                 f"HEART_BEAT_PORT={config["heartbeat_port"]}",
+                f"SHOW_HEARTBEAT_LOGS={config["show_heartbeat_logs"]}",
             ]
         }
 
@@ -318,6 +328,7 @@ def generate_result_aggregators(docker_compose, config):
                 "STORAGE_DIR=/app/storage",
                 "GATEWAY_PREFIX=gateway",
                 f"HEART_BEAT_PORT={config["heartbeat_port"]}",
+                f"SHOW_HEARTBEAT_LOGS={config["show_heartbeat_logs"]}",
             ]
             if i == 1:
                 environment_vars.append(f"ENGLISH_FILTER_AMOUNT={config['cant_english_filters']}")
@@ -368,6 +379,7 @@ def generate_year_splitter_containers(docker_compose, config):
                 "INPUT_QUEUE=word_count",
                 f"VOCABULARY_EXTRACTOR_AMOUNT={config["cant_vocabulary_extractors"]}",
                 f"HEART_BEAT_PORT={config["heartbeat_port"]}",
+                f"SHOW_HEARTBEAT_LOGS={config["show_heartbeat_logs"]}",
             ]
         }
 
@@ -396,6 +408,7 @@ def generate_gateway_containers(docker_compose, config):
                 "COLUMN_FILTER_PREFIX=raw_articles",
                 "GATEWAY_PREFIX=gateway",
                 f"HEART_BEAT_PORT={config["heartbeat_port"]}",
+                f"SHOW_HEARTBEAT_LOGS={config["show_heartbeat_logs"]}",
             ]
         }
 
@@ -430,6 +443,8 @@ def generate_health_checker_containers(docker_compose, config):
                 f"COORDINATOR_TIMEOUT_SEC={config["coordinator_timeout_sec"]}",
                 f"LEADER_DEAD_TIMEOUT_SEC={config["leader_dead_timeout_sec"]}",
                 f"INITIAL_WAIT_TIME_SEC={config["initial_wait_time_sec"]}",
+                f"MONITOR_SERVICE_NODES={config["monitor_service_nodes"]}",
+                f"SHOW_HEARTBEAT_LOGS={config["show_heartbeat_logs"]}",
             ],
             "volumes": [
                 "/var/run/docker.sock:/var/run/docker.sock",
@@ -479,7 +494,10 @@ def generate_rabbitmq_container(docker_compose):
         "ports": [
             "5672:5672",
             "15672:15672"
-        ]
+        ],
+        "logging": {
+            "driver": "none"
+        }
     }
 
 def main():

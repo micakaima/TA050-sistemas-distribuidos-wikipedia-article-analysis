@@ -33,6 +33,7 @@ type GatewayConfig struct {
 	GatewayPrefix      string
 	ExpectedQueries    int
 	HeartbeatPort      string
+	ShowHeartbeatLogs  bool
 }
 
 type Gateway struct {
@@ -71,7 +72,7 @@ func NewGateway(config GatewayConfig) (*Gateway, error) {
 		return nil, err
 	}
 
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		columnFilterExchange.Close()
 		outputExchange.Close()

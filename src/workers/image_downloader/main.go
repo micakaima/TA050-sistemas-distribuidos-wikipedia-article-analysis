@@ -75,6 +75,12 @@ func loadConfig() (image_downloader.Config, error) {
 		return image_downloader.Config{}, errors.New("HEART_BEAT_PORT environment variable is required")
 	}
 
+	showHeartbeatLogsStr := os.Getenv("SHOW_HEARTBEAT_LOGS")
+	if showHeartbeatLogsStr == "" {
+		return image_downloader.Config{}, errors.New("SHOW_HEARTBEAT_LOGS environment variable is required")
+	}
+	showHeartbeatLogs := showHeartbeatLogsStr == "True"
+
 	return image_downloader.Config{
 		Id:                    id,
 		MomHost:               momHost,
@@ -89,6 +95,7 @@ func loadConfig() (image_downloader.Config, error) {
 		TimeLimit:             timeLimit,
 		StorageDir:            storageDir,
 		HeartbeatPort:         heartbeatPort,
+		ShowHeartbeatLogs:     showHeartbeatLogs,
 	}, nil
 }
 
