@@ -7,6 +7,8 @@ import (
 	"sync"
 	"syscall"
 
+	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/pipeline"
+
 	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/logic"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
@@ -34,10 +36,9 @@ type Config struct {
 }
 
 type ImageDownloaderWorker struct {
+	node               *pipeline.Node
 	inputExchange      middleware.Middleware
 	outputExchange     middleware.ExchangeMiddleware
-	recvEofCountMap    map[uint64]int
-	bioFilterAmount    int
 	downloader         *logic.Downloader
 	maxDownloadRetries int
 	clientTimeout      int
@@ -82,11 +83,9 @@ func New(config Config) (*ImageDownloaderWorker, error) {
 		return nil, err
 	}
 
-	return &ImageDownloaderWorker{
+	worker := &ImageDownloaderWorker{
 		inputExchange:      inputExchange,
 		outputExchange:     outputExchange,
-		recvEofCountMap:    map[uint64]int{},
-		bioFilterAmount:    config.BioFilterAmount,
 		downloader:         downloader,
 		maxDownloadRetries: config.MaxDownloadRetries,
 		clientTimeout:      config.ClientTimeout,
@@ -94,7 +93,19 @@ func New(config Config) (*ImageDownloaderWorker, error) {
 		q2AggregatorPrefix: config.Q2AggregatorPrefix,
 		q2AggregatorAmount: config.Q2AggregatorAmount,
 		heartbeatResponder: heartbeatResponder,
-	}, nil
+	}
+	worker.node, err = pipeline.New(pipeline.Config{
+		Self:        utils.NodeKey(utils.ImageDownloaderStage, config.Id),
+		Persistence: config.Persistence,
+		Senders:     func(uint64) []uint16 { return utils.NodeKeys(utils.BioFilterStage, config.BioFilterAmount) },
+		Accepts:     []messages.InnerMsgCode{messages.ImageCandidateCode},
+		Process:     worker.process,
+		EOFTargets:  worker.eofTargets,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return worker, nil
 }
 
 func (w *ImageDownloaderWorker) Run() {
@@ -104,6 +115,7 @@ func (w *ImageDownloaderWorker) Run() {
 	var wg sync.WaitGroup
 
 	w.heartbeatResponder.Start()
+	w.node.Start()
 
 	utils.SpawnWithWG(&wg, func() {
 		w.inputExchange.StartConsuming(func(msg middleware.Message, ack, nack func()) {
@@ -128,59 +140,41 @@ func (w *ImageDownloaderWorker) handleSignals(done chan struct{}) {
 	}()
 }
 
-func (w *ImageDownloaderWorker) handleMessage(msg middleware.Message, ack, nack func()) {
-	switch msg.MsgCode {
-	case messages.ImageCandidateCode:
-		batch, err := messages.ImageCandidateBatchFromBytes([]byte(msg.Body))
-		if err != nil {
-			nack()
-			return
-		}
-		result := w.downloader.DownloadBatch(*batch)
-		resultMessage, err := middleware.NewMessage(msg.ClientID, messages.Q2ResultCode, &result)
-		if err != nil {
-			nack()
-			return
-		}
-		targetNode := utils.GetTargetNodeByClientID(msg.ClientID, w.q2AggregatorAmount)
-		routingKey := utils.GenerateRoutingKey(w.q2AggregatorPrefix, targetNode)
-		if err := w.outputExchange.SendToKey(*resultMessage, routingKey); err != nil {
-			nack()
-			return
-		}
-	case messages.EOFCode:
-		w.recvEofCountMap[msg.ClientID]++
-		if w.recvEofCountMap[msg.ClientID] < w.bioFilterAmount {
-			ack()
-			return
-		}
-		delete(w.recvEofCountMap, msg.ClientID)
-
-		eof := messages.EofMsg{}
-		eofMessage, err := middleware.NewMessage(msg.ClientID, messages.EOFCode, &eof)
-		if err != nil {
-			nack()
-			return
-		}
-		targetNode := utils.GetTargetNodeByClientID(msg.ClientID, w.q2AggregatorAmount)
-		routingKey := utils.GenerateRoutingKey(w.q2AggregatorPrefix, targetNode)
-		if err := w.outputExchange.SendToKey(*eofMessage, routingKey); err != nil {
-			nack()
-			return
-		}
-	default:
-		nack()
-		return
-	}
-	ack()
-}
-
 func (w *ImageDownloaderWorker) shutdown() {
 	w.heartbeatResponder.Stop()
+	// Antes de cerrar las conexiones: persiste y ackea lo pendiente.
+	w.node.Close()
 	if err := w.inputExchange.Close(); err != nil {
 		slog.Error("While closing input exchange", "err", err)
 	}
 	if err := w.outputExchange.Close(); err != nil {
 		slog.Error("While closing output exchange", "err", err)
 	}
+}
+
+func (w *ImageDownloaderWorker) handleMessage(msg middleware.Message, ack, nack func()) {
+	w.node.Handle(msg, ack, nack)
+}
+
+func (w *ImageDownloaderWorker) process(msg middleware.Message) ([]pipeline.Output, error) {
+	batch, err := messages.ImageCandidateBatchFromBytes([]byte(msg.Body))
+	if err != nil {
+		return nil, err
+	}
+	result := w.downloader.DownloadBatch(*batch)
+	target := w.q2Target(msg.ClientID)
+	out, err := pipeline.NewOutput(target.Exchange, target.Key, messages.Q2ResultCode, &result)
+	if err != nil {
+		return nil, err
+	}
+	return []pipeline.Output{out}, nil
+}
+
+func (w *ImageDownloaderWorker) q2Target(clientID uint64) pipeline.Target {
+	targetNode := utils.GetTargetNodeByClientID(clientID, w.q2AggregatorAmount)
+	return pipeline.Target{Exchange: w.outputExchange, Key: utils.GenerateRoutingKey(w.q2AggregatorPrefix, targetNode)}
+}
+
+func (w *ImageDownloaderWorker) eofTargets(clientID uint64) []pipeline.Target {
+	return []pipeline.Target{w.q2Target(clientID)}
 }
