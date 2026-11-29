@@ -7,7 +7,6 @@ import (
 	"net"
 	"time"
 
-	external "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/external/codec"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 )
 
@@ -43,21 +42,13 @@ func (m *HealthChecker) acceptPeerConnections() {
 	}
 }
 
-func (m *HealthChecker) listenPeerMsgs(conn net.Conn) {
-	defer m.closeIncomingConn(conn)
-	for m.running.Load() {
-		msgType, err := external.ReadMsgCode(conn)
-		if err != nil {
-			slog.Debug("While reading message type", "err", err)
-			return
-		}
-		if msgType == external.Election {
-			m.handleIncomingElection(conn)
-		}
-		if msgType == external.Coordinator {
-			m.handleIncomingCoordinator(conn)
-		}
+func (m *HealthChecker) tryReconnectToPeer(id int) (net.Conn, error) {
+	newConn, err := m.connectToPeer(id, 1)
+	if err != nil {
+		return nil, err
 	}
+	m.peerRegistry.UpdateOutgoingConn(id, newConn)
+	return newConn, nil
 }
 
 func (m *HealthChecker) closeIncomingConn(conn net.Conn) {

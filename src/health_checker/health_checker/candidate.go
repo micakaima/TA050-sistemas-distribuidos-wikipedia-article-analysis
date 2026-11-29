@@ -1,0 +1,165 @@
+package election
+
+import (
+	"fmt"
+	"log/slog"
+	"net"
+	"sync"
+
+	external "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/external/codec"
+	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
+)
+
+type Vote struct {
+	ack            bool
+	leaderProposal int32
+}
+
+type CandidateRole struct {
+	hc     *HealthChecker
+	stopCh chan struct{}
+	wg     sync.WaitGroup
+}
+
+func NewCandidateRole(checker *HealthChecker) *CandidateRole {
+	return &CandidateRole{
+		hc:     checker,
+		stopCh: make(chan struct{}),
+	}
+}
+
+func (r *CandidateRole) isStopped() bool {
+	select {
+	case <-r.stopCh:
+		return true
+	case <-r.hc.done:
+		return true
+	default:
+		return !r.hc.running.Load()
+	}
+}
+
+func (r *CandidateRole) Start() {
+	utils.SpawnWithWG(&r.wg, func() {
+		slog.Info("Starting Election...")
+		if r.isStopped() {
+			return
+		}
+
+		leaderCandidates := make([]int, 0, max(0, r.hc.config.HealthCheckerAmount-r.hc.config.Id-1))
+		for candidate := r.hc.config.Id + 1; candidate < r.hc.config.HealthCheckerAmount; candidate++ {
+			leaderCandidates = append(leaderCandidates, candidate)
+		}
+
+		resultsCh := make(chan Vote, len(leaderCandidates))
+		var voteCollection sync.WaitGroup
+		for _, candidate := range leaderCandidates {
+			utils.SpawnWithWG(&voteCollection, func() {
+				r.collectVote(candidate, resultsCh)
+			})
+		}
+		r.waitAndProcessResults(&voteCollection, resultsCh)
+	})
+}
+
+func (r *CandidateRole) collectVote(candidate int, resultsCh chan Vote) {
+	if r.isStopped() {
+		return
+	}
+	conn, ok := r.hc.peerRegistry.GetOutgoingTCPConn(candidate)
+	if !ok || conn == nil {
+		return
+	}
+	connUpdated, err := r.writeElectionWithReconnect(conn, candidate)
+	if err != nil {
+		if r.isStopped() {
+			return
+		}
+		slog.Debug("While writing Election message", "err", err)
+		return
+	}
+	if connUpdated {
+		conn, ok = r.hc.peerRegistry.GetOutgoingTCPConn(candidate)
+		if !ok || conn == nil {
+			return
+		}
+	}
+	slog.Info(fmt.Sprintf("Sent Election Message to: ID=%d", candidate))
+
+	msgType, err := external.ReadMsgCodeWithDeadline(conn, ELECTION_TIMEOUT)
+	if err != nil {
+		if r.isStopped() {
+			return
+		}
+		slog.Info(fmt.Sprintf("Timeout Election Message for: ID=%d", candidate))
+		resultsCh <- Vote{ack: false, leaderProposal: -1}
+		return
+	}
+	if msgType == external.Ack {
+		slog.Info(fmt.Sprintf("Received Election Ack from: ID=%d", candidate))
+		resultsCh <- Vote{ack: true, leaderProposal: int32(candidate)}
+		return
+	}
+}
+
+func (r *CandidateRole) waitAndProcessResults(voteCollection *sync.WaitGroup, resultsCh chan Vote) {
+	if r.isStopped() {
+		return
+	}
+	go func() {
+		voteCollection.Wait()
+		close(resultsCh)
+	}()
+	for {
+		select {
+		case <-r.stopCh:
+			return
+		case <-r.hc.done:
+			return
+		case vote, ok := <-resultsCh:
+			if r.isStopped() {
+				return
+			}
+			if !ok {
+				r.hc.broadcastCoordinator()
+				r.hc.signalNewLeader(int32(r.hc.config.Id))
+				return
+			}
+			if vote.ack {
+				r.hc.emitEvent(Event{
+					eventType:         WaitCoordinatorEv,
+					prevLeader:        r.hc.leaderId.Load(),
+					expectedNewLeader: vote.leaderProposal,
+				})
+				return
+			}
+		}
+	}
+}
+
+func (r *CandidateRole) writeElectionWithReconnect(conn net.Conn, candidate int) (bool, error) {
+	err := external.WriteElection(conn, uint32(r.hc.config.Id))
+	if err == nil {
+		return false, nil
+	}
+	slog.Debug("While writing Election message", "candidate", candidate, "err", err)
+	if r.isStopped() {
+		return false, nil
+	}
+
+	newConn, err := r.hc.tryReconnectToPeer(candidate)
+	if err != nil {
+		slog.Debug("Could not reconnect to candidate", "candidate", candidate, "err", err)
+		return false, err
+	}
+	if err := external.WriteElection(newConn, uint32(r.hc.config.Id)); err != nil {
+		slog.Debug("While writing Election message after reconnect", "candidate", candidate, "err", err)
+		return true, err
+	}
+	return true, nil
+}
+
+func (r *CandidateRole) Stop() {
+	close(r.stopCh)
+	r.wg.Wait()
+}
