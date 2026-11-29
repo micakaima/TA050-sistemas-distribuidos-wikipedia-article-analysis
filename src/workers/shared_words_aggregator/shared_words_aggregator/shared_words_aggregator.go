@@ -4,8 +4,11 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"slices"
 	"sync"
 	"syscall"
+
+	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/pipeline"
 
 	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
@@ -29,20 +32,12 @@ type SharedWordsAggregatorConfig struct {
 }
 
 type SharedWordsAggregatorWorker struct {
-	inputExchange             middleware.Middleware
-	outputExchange            middleware.ExchangeMiddleware
-	clientStates              map[uint64]*ClientState
-	lock                      sync.Mutex
-	recvEofCountMap           map[uint64]int
-	vocabularyExtractorAmount int
-	q3AggregatorPrefix        string
-	q3AggregatorAmount        int
-	heartbeatResponder        *hc.HeartbeatResponder
-}
-
-// ClientState guarda, por palabra, el set de idiomas (en/fr) en los que fue vista.
-type ClientState struct {
-	words map[string]map[string]struct{}
+	node               *pipeline.Node
+	inputExchange      middleware.Middleware
+	outputExchange     middleware.ExchangeMiddleware
+	q3AggregatorPrefix string
+	q3AggregatorAmount int
+	heartbeatResponder *hc.HeartbeatResponder
 }
 
 func New(config SharedWordsAggregatorConfig) (*SharedWordsAggregatorWorker, error) {
@@ -67,17 +62,29 @@ func New(config SharedWordsAggregatorConfig) (*SharedWordsAggregatorWorker, erro
 		return nil, err
 	}
 
-	return &SharedWordsAggregatorWorker{
-		inputExchange:             inputExchange,
-		outputExchange:            outputExchange,
-		clientStates:              map[uint64]*ClientState{},
-		lock:                      sync.Mutex{},
-		recvEofCountMap:           map[uint64]int{},
-		vocabularyExtractorAmount: config.VocabularyExtractorAmount,
-		q3AggregatorPrefix:        config.Q3AggregatorPrefix,
-		q3AggregatorAmount:        config.Q3AggregatorAmount,
-		heartbeatResponder:        heartbeatResponder,
-	}, nil
+	worker := &SharedWordsAggregatorWorker{
+		inputExchange:      inputExchange,
+		outputExchange:     outputExchange,
+		q3AggregatorPrefix: config.Q3AggregatorPrefix,
+		q3AggregatorAmount: config.Q3AggregatorAmount,
+		heartbeatResponder: heartbeatResponder,
+	}
+	worker.node, err = pipeline.New(pipeline.Config{
+		Self:        utils.NodeKey(utils.SharedWordsAggregatorStage, config.Id),
+		Persistence: config.Persistence,
+		Senders: func(uint64) []uint16 {
+			return utils.NodeKeys(utils.VocabularyExtractorStage, config.VocabularyExtractorAmount)
+		},
+		Accepts:    []messages.InnerMsgCode{messages.SharedWordCandidateCode},
+		Process:    worker.validate,
+		Retain:     true,
+		Finish:     worker.finish,
+		EOFTargets: worker.eofTargets,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return worker, nil
 }
 
 func (w *SharedWordsAggregatorWorker) Run() {
@@ -87,6 +94,7 @@ func (w *SharedWordsAggregatorWorker) Run() {
 	var wg sync.WaitGroup
 
 	w.heartbeatResponder.Start()
+	w.node.Start()
 
 	utils.SpawnWithWG(&wg, func() {
 		w.inputExchange.StartConsuming(func(msg middleware.Message, ack, nack func()) {
@@ -114,6 +122,8 @@ func (w *SharedWordsAggregatorWorker) handleSignals(done chan struct{}) {
 
 func (w *SharedWordsAggregatorWorker) shutdown() {
 	w.heartbeatResponder.Stop()
+	// Antes de cerrar las conexiones: persiste y ackea lo pendiente.
+	w.node.Close()
 	if err := w.inputExchange.Close(); err != nil {
 		slog.Error("While closing input exchange", "err", err)
 	}
@@ -123,139 +133,84 @@ func (w *SharedWordsAggregatorWorker) shutdown() {
 }
 
 func (w *SharedWordsAggregatorWorker) handleMessage(msg middleware.Message, ack, nack func()) {
-	switch msg.MsgCode {
-	case messages.SharedWordCandidateCode:
-		if err := w.handleCandidates(msg); err != nil {
-			slog.Error("While handling Shared Word Candidate Batch message")
-			nack()
-			return
-		}
-	case messages.EOFCode:
-		shouldFinish := utils.WithLockAndReturn(&w.lock, func() bool {
-			w.recvEofCountMap[msg.ClientID]++
-			return w.recvEofCountMap[msg.ClientID] >= w.vocabularyExtractorAmount
-		})
-		if !shouldFinish {
-			ack()
-			return
-		}
-		utils.WithLock(&w.lock, func() {
-			delete(w.recvEofCountMap, msg.ClientID)
-		})
-		if err := w.handleEOF(msg); err != nil {
-			slog.Error("While handling EOF message")
-			nack()
-			return
-		}
-	default:
-		slog.Debug("Received unexpected inner message code")
-		nack()
-		return
-	}
-	ack()
+	w.node.Handle(msg, ack, nack)
 }
 
-func (w *SharedWordsAggregatorWorker) handleCandidates(msg middleware.Message) error {
-	candidates, err := messages.SharedWordCandidateBatchFromBytes([]byte(msg.Body))
+const resultBatchSize = 1000
+
+func (w *SharedWordsAggregatorWorker) validate(msg middleware.Message) ([]pipeline.Output, error) {
+	_, err := messages.SharedWordCandidateBatchFromBytes(msg.Body)
+	return nil, err
+}
+
+// finish emite las palabras vistas en inglés y en francés, ordenadas para que los
+// mensajes sean idénticos si el cierre se repite tras una caída.
+func (w *SharedWordsAggregatorWorker) finish(clientID uint64, data pipeline.Replay) ([]pipeline.Output, error) {
+	slog.Info("Building Q3 partial result", "client", clientID)
+	words, err := sharedWords(data)
 	if err != nil {
-		slog.Debug("While reading Shared Word Candidate Batch message")
-		return err
+		return nil, err
 	}
-	for _, candidate := range candidates.Items {
-		w.saveCandidate(msg.ClientID, *candidate)
-	}
-	return nil
-}
 
-func (w *SharedWordsAggregatorWorker) saveCandidate(clientID uint64, candidate messages.SharedWordCandidate) {
-	if candidate.InLanguage != "en" && candidate.InLanguage != "fr" {
-		return
+	chunks := slices.Collect(slices.Chunk(words, resultBatchSize))
+	if len(chunks) == 0 {
+		chunks = [][]string{nil}
 	}
-	utils.WithLock(&w.lock, func() {
-		state, exists := w.clientStates[clientID]
-		if !exists {
-			state = &ClientState{words: map[string]map[string]struct{}{}}
-			w.clientStates[clientID] = state
+	var outputs []pipeline.Output
+	target := w.q3Target(clientID)
+	for _, chunk := range chunks {
+		wordsBatch := qresults.NewEmptySharedWordBatch(len(chunk))
+		for _, word := range chunk {
+			wordsBatch.Add(&qresults.SharedWord{Word: word})
 		}
-		langs, exists := state.words[candidate.Word]
-		if !exists {
-			langs = map[string]struct{}{}
-			state.words[candidate.Word] = langs
-		}
-		langs[candidate.InLanguage] = struct{}{}
-	})
-}
-
-func (w *SharedWordsAggregatorWorker) handleEOF(msg middleware.Message) error {
-	slog.Info("Received EOF message")
-
-	targetNode := utils.GetTargetNodeByClientID(msg.ClientID, w.q3AggregatorAmount)
-	routingKey := utils.GenerateRoutingKey(w.q3AggregatorPrefix, targetNode)
-
-	partialWords := w.buildPartial(msg.ClientID)
-	const batchSize = 1000
-	wordsBatch := qresults.NewEmptySharedWordBatch(batchSize)
-	for word := range partialWords {
-		wordsBatch.Add(&qresults.SharedWord{Word: word})
-		if wordsBatch.Len() >= batchSize {
-			result := qresults.Q3Result{ResultWords: wordsBatch}
-			resultMsg, err := middleware.NewMessage(msg.ClientID, messages.Q3ResultCode, &result)
-			if err != nil {
-				slog.Debug("While creating Q3 result message", "err", err)
-				return err
-			}
-			if err := w.outputExchange.SendToKey(*resultMsg, routingKey); err != nil {
-				slog.Debug("While sending Q3 result message", "err", err)
-				return err
-			}
-			wordsBatch = qresults.NewEmptySharedWordBatch(batchSize)
-		}
-	}
-	if wordsBatch.Len() > 0 || len(partialWords) == 0 {
 		result := qresults.Q3Result{ResultWords: wordsBatch}
-		resultMsg, err := middleware.NewMessage(msg.ClientID, messages.Q3ResultCode, &result)
+		out, err := pipeline.NewOutput(target.Exchange, target.Key, messages.Q3ResultCode, &result)
 		if err != nil {
-			slog.Debug("While creating Q3 result message", "err", err)
-			return err
+			return nil, err
 		}
-		if err := w.outputExchange.SendToKey(*resultMsg, routingKey); err != nil {
-			slog.Debug("While sending Q3 result message", "err", err)
-			return err
-		}
+		outputs = append(outputs, out)
 	}
-
-	eof := messages.EofMsg{}
-	eofMsg, err := middleware.NewMessage(msg.ClientID, messages.EOFCode, &eof)
-	if err != nil {
-		slog.Debug("While creating EOF message", "err", err)
-		return err
-	}
-	if err := w.outputExchange.SendToKey(*eofMsg, routingKey); err != nil {
-		slog.Debug("While sending EOF message", "err", err)
-		return err
-	}
-
-	utils.WithLock(&w.lock, func() {
-		delete(w.clientStates, msg.ClientID)
-	})
-	return nil
+	return outputs, nil
 }
 
-// buildPartial devuelve las palabras que fueron vistas en ambos idiomas (en y fr).
-func (w *SharedWordsAggregatorWorker) buildPartial(clientID uint64) map[string]struct{} {
-	return utils.WithLockAndReturn(&w.lock, func() map[string]struct{} {
-		result := map[string]struct{}{}
-		state, exists := w.clientStates[clientID]
-		if !exists {
-			return result
+// sharedWords devuelve, ordenadas, las palabras presentes en ambos idiomas (en y fr).
+func sharedWords(data pipeline.Replay) ([]string, error) {
+	const inEnglish, inFrench = 1, 2
+	languages := map[string]uint8{}
+	err := data(func(_ messages.InnerMsgCode, body []byte) error {
+		candidates, err := messages.SharedWordCandidateBatchFromBytes(body)
+		if err != nil {
+			return err
 		}
-		for word, langs := range state.words {
-			_, hasEn := langs["en"]
-			_, hasFr := langs["fr"]
-			if hasEn && hasFr {
-				result[word] = struct{}{}
+		for _, candidate := range candidates.Items {
+			switch candidate.InLanguage {
+			case "en":
+				languages[candidate.Word] |= inEnglish
+			case "fr":
+				languages[candidate.Word] |= inFrench
 			}
 		}
-		return result
+		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+
+	var words []string
+	for word, seen := range languages {
+		if seen == inEnglish|inFrench {
+			words = append(words, word)
+		}
+	}
+	slices.Sort(words)
+	return words, nil
+}
+
+func (w *SharedWordsAggregatorWorker) q3Target(clientID uint64) pipeline.Target {
+	targetNode := utils.GetTargetNodeByClientID(clientID, w.q3AggregatorAmount)
+	return pipeline.Target{Exchange: w.outputExchange, Key: utils.GenerateRoutingKey(w.q3AggregatorPrefix, targetNode)}
+}
+
+func (w *SharedWordsAggregatorWorker) eofTargets(clientID uint64) []pipeline.Target {
+	return []pipeline.Target{w.q3Target(clientID)}
 }
