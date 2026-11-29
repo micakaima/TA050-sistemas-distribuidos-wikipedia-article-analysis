@@ -7,6 +7,8 @@ import (
 	"sync"
 	"syscall"
 
+	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/pipeline"
+
 	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	generic "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/generic"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
@@ -32,6 +34,7 @@ type Config struct {
 }
 
 type ColumnFilterWorker struct {
+	node                      *pipeline.Node
 	inputExchange             middleware.Middleware
 	outputExchangeQ1ToQ2      middleware.ExchangeMiddleware
 	outputExchangeQ3ToQ5      middleware.ExchangeMiddleware
@@ -68,7 +71,7 @@ func New(config Config) (*ColumnFilterWorker, error) {
 		outputExchangeQ3ToQ5.Close()
 		return nil, err
 	}
-	return &ColumnFilterWorker{
+	worker := &ColumnFilterWorker{
 		inputExchange:             inputExchange,
 		outputExchangeQ1ToQ2:      outputExchangeQ1ToQ2,
 		outputExchangeQ3ToQ5:      outputExchangeQ3ToQ5,
@@ -77,7 +80,21 @@ func New(config Config) (*ColumnFilterWorker, error) {
 		vocabularyExtractorAmount: config.VocabularyExtractorAmount,
 		vocabularyExtractorPrefix: config.VocabularyExtractorPrefix,
 		heartbeatResponder:        heartbeatResponder,
-	}, nil
+	}
+	worker.node, err = pipeline.New(pipeline.Config{
+		Self:        utils.NodeKey(utils.ColumnFilterStage, config.Id),
+		Persistence: config.Persistence,
+		Senders: func(clientID uint64) []uint16 {
+			return []uint16{utils.NodeKey(utils.GatewayStage, int(utils.ExtractGatewayId(clientID)))}
+		},
+		Accepts:    []messages.InnerMsgCode{messages.ArticlesBatchCode},
+		Process:    worker.process,
+		EOFTargets: worker.eofTargets,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return worker, nil
 }
 
 func (w *ColumnFilterWorker) Run() {
@@ -87,6 +104,7 @@ func (w *ColumnFilterWorker) Run() {
 	var wg sync.WaitGroup
 
 	w.heartbeatResponder.Start()
+	w.node.Start()
 
 	utils.SpawnWithWG(&wg, func() {
 		w.inputExchange.StartConsuming(func(msg middleware.Message, ack, nack func()) {
@@ -114,6 +132,8 @@ func (w *ColumnFilterWorker) handleSignals(done chan struct{}) {
 
 func (w *ColumnFilterWorker) shutdown() {
 	w.heartbeatResponder.Stop()
+	// Antes de cerrar las conexiones: persiste y ackea lo pendiente.
+	w.node.Close()
 	if err := w.inputExchange.Close(); err != nil {
 		slog.Error("While closing input exchange", "err", err)
 	}
@@ -123,116 +143,6 @@ func (w *ColumnFilterWorker) shutdown() {
 	if err := w.outputExchangeQ3ToQ5.Close(); err != nil {
 		slog.Error("While closing output exchange Q3ToQ5", "err", err)
 	}
-}
-
-func (w *ColumnFilterWorker) handleMessage(msg middleware.Message, ack, nack func()) {
-	switch msg.MsgCode {
-	case messages.ArticlesBatchCode:
-		if err := w.handleArticlesBatch(msg); err != nil {
-			slog.Error("While handling Articles Batch message")
-			nack()
-			return
-		}
-	case messages.EOFCode:
-		if err := w.handleEOF(msg); err != nil {
-			slog.Error("While handling EOF message")
-			nack()
-			return
-		}
-	default:
-		slog.Debug("Received unexpected inner message code")
-		nack()
-		return
-	}
-	ack()
-}
-
-func (w *ColumnFilterWorker) handleArticlesBatch(msg middleware.Message) error {
-	rawArticlesBatch, err := article.RawArticlesBatchFromBytes([]byte(msg.Body))
-	if err != nil {
-		slog.Debug("While reading Raw Articles Batch message")
-		return err
-	}
-	records := article.ArticlesBatchToRecords(*rawArticlesBatch)
-	recordsQ1ToQ2, recordsQ3ToQ5 := filterByQuery(records)
-
-	// Agrupar YearCandidate por target node para Q1-Q2
-	q1q2ByNode := make(map[int]generic.Batch[*messages.YearCandidate])
-	for _, item := range recordsQ1ToQ2.Items {
-		targetNode := utils.GetTargetNodeByArticleID(item.ArticleID, w.yearFilterAmount)
-		b, exists := q1q2ByNode[targetNode]
-		if !exists {
-			b = messages.NewEmptyYearCandidateBatch(0)
-		}
-		b.Add(item)
-		q1q2ByNode[targetNode] = b
-	}
-	for node, batch := range q1q2ByNode {
-		q1q2Message, err := middleware.NewMessage(msg.ClientID, messages.YearCandidateCode, &batch)
-		if err != nil {
-			slog.Debug("While creating Year Candidate Batch message", "err", err)
-			return err
-		}
-		routingKey := utils.GenerateRoutingKey(w.yearFilterPrefix, node)
-		if err := w.outputExchangeQ1ToQ2.SendToKey(*q1q2Message, routingKey); err != nil {
-			slog.Debug("While sending Year Candidate Batch message", "err", err)
-			return err
-		}
-	}
-
-	// Agrupar RawAbstract por target node para Q3-Q5
-	q3q5ByNode := make(map[int]generic.Batch[*messages.RawAbstract])
-	for _, item := range recordsQ3ToQ5.Items {
-		targetNode := utils.GetTargetNodeByArticleID(item.ArticleID, w.vocabularyExtractorAmount)
-		b, exists := q3q5ByNode[targetNode]
-		if !exists {
-			b = messages.NewEmptyRawAbstractBatch(0)
-		}
-		b.Add(item)
-		q3q5ByNode[targetNode] = b
-	}
-	for node, batch := range q3q5ByNode {
-		q3q5Message, err := middleware.NewMessage(msg.ClientID, messages.RawAbstractCode, &batch)
-		if err != nil {
-			slog.Debug("While creating Raw Abstract Batch message", "err", err)
-			return err
-		}
-		routingKey := utils.GenerateRoutingKey(w.vocabularyExtractorPrefix, node)
-		if err := w.outputExchangeQ3ToQ5.SendToKey(*q3q5Message, routingKey); err != nil {
-			slog.Debug("While sending Raw Abstract Batch message", "err", err)
-			return err
-		}
-	}
-
-	return nil
-}
-
-func (w *ColumnFilterWorker) handleEOF(msg middleware.Message) error {
-	slog.Info("Received EOF message")
-	eof := messages.EofMsg{}
-	eofMessage, err := middleware.NewMessage(msg.ClientID, messages.EOFCode, &eof)
-	if err != nil {
-		slog.Debug("While creating EOF message", "err", err)
-		return err
-	}
-
-	for n := 0; n < w.yearFilterAmount; n++ {
-		routingKey := utils.GenerateRoutingKey(w.yearFilterPrefix, n)
-		if err := w.outputExchangeQ1ToQ2.SendToKey(*eofMessage, routingKey); err != nil {
-			slog.Debug("While sending EOF message to YearFilter", "err", err)
-			return err
-		}
-	}
-
-	for n := 0; n < w.vocabularyExtractorAmount; n++ {
-		routingKey := utils.GenerateRoutingKey(w.vocabularyExtractorPrefix, n)
-		if err := w.outputExchangeQ3ToQ5.SendToKey(*eofMessage, routingKey); err != nil {
-			slog.Debug("While sending EOF message to VocabularyExtractor", "err", err)
-			return err
-		}
-	}
-
-	return nil
 }
 
 func filterByQuery(records []record.Record) (generic.Batch[*messages.YearCandidate], generic.Batch[*messages.RawAbstract]) {
@@ -258,4 +168,71 @@ func filterByQuery(records []record.Record) (generic.Batch[*messages.YearCandida
 		})
 	}
 	return q1Toq2, q3Toq5
+}
+
+func (w *ColumnFilterWorker) handleMessage(msg middleware.Message, ack, nack func()) {
+	w.node.Handle(msg, ack, nack)
+}
+
+func (w *ColumnFilterWorker) process(msg middleware.Message) ([]pipeline.Output, error) {
+	rawArticlesBatch, err := article.RawArticlesBatchFromBytes([]byte(msg.Body))
+	if err != nil {
+		return nil, err
+	}
+	records := article.ArticlesBatchToRecords(*rawArticlesBatch)
+	recordsQ1ToQ2, recordsQ3ToQ5 := filterByQuery(records)
+	var outputs []pipeline.Output
+
+	// Agrupar YearCandidate por target node para Q1-Q2
+	q1q2ByNode := make(map[int]generic.Batch[*messages.YearCandidate])
+	for _, item := range recordsQ1ToQ2.Items {
+		targetNode := utils.GetTargetNodeByArticleID(item.ArticleID, w.yearFilterAmount)
+		b, exists := q1q2ByNode[targetNode]
+		if !exists {
+			b = messages.NewEmptyYearCandidateBatch(0)
+		}
+		b.Add(item)
+		q1q2ByNode[targetNode] = b
+	}
+	for node, batch := range q1q2ByNode {
+		routingKey := utils.GenerateRoutingKey(w.yearFilterPrefix, node)
+		out, err := pipeline.NewOutput(w.outputExchangeQ1ToQ2, routingKey, messages.YearCandidateCode, &batch)
+		if err != nil {
+			return nil, err
+		}
+		outputs = append(outputs, out)
+	}
+
+	// Agrupar RawAbstract por target node para Q3-Q5
+	q3q5ByNode := make(map[int]generic.Batch[*messages.RawAbstract])
+	for _, item := range recordsQ3ToQ5.Items {
+		targetNode := utils.GetTargetNodeByArticleID(item.ArticleID, w.vocabularyExtractorAmount)
+		b, exists := q3q5ByNode[targetNode]
+		if !exists {
+			b = messages.NewEmptyRawAbstractBatch(0)
+		}
+		b.Add(item)
+		q3q5ByNode[targetNode] = b
+	}
+	for node, batch := range q3q5ByNode {
+		routingKey := utils.GenerateRoutingKey(w.vocabularyExtractorPrefix, node)
+		out, err := pipeline.NewOutput(w.outputExchangeQ3ToQ5, routingKey, messages.RawAbstractCode, &batch)
+		if err != nil {
+			return nil, err
+		}
+		outputs = append(outputs, out)
+	}
+
+	return outputs, nil
+}
+
+func (w *ColumnFilterWorker) eofTargets(uint64) []pipeline.Target {
+	var targets []pipeline.Target
+	for n := 0; n < w.yearFilterAmount; n++ {
+		targets = append(targets, pipeline.Target{Exchange: w.outputExchangeQ1ToQ2, Key: utils.GenerateRoutingKey(w.yearFilterPrefix, n)})
+	}
+	for n := 0; n < w.vocabularyExtractorAmount; n++ {
+		targets = append(targets, pipeline.Target{Exchange: w.outputExchangeQ3ToQ5, Key: utils.GenerateRoutingKey(w.vocabularyExtractorPrefix, n)})
+	}
+	return targets
 }
