@@ -16,6 +16,11 @@ type Vote struct {
 	leaderProposal int32
 }
 
+// Encapsulamiento del rol Candidate y sus responsabilidades.
+// El nodo Health Checker asume este rol cuando es un candidato para la eleccion de lider.
+// Cuando se quiera detener el rol, se señaliza para que se corten sus tareas, y se espera a
+// que se terminen de cortar estas mismas, ayudando a evitar race conditions durante las
+// transiciones de estado.
 type CandidateRole struct {
 	hc     *HealthChecker
 	stopCh chan struct{}
@@ -40,6 +45,7 @@ func (r *CandidateRole) isStopped() bool {
 	}
 }
 
+// Se envian mensajes Election a todos los nodos peer con un ID mayor.
 func (r *CandidateRole) Start() {
 	utils.SpawnWithWG(&r.wg, func() {
 		slog.Info("Starting Election...")
@@ -63,6 +69,7 @@ func (r *CandidateRole) Start() {
 	})
 }
 
+// Envia un mensaje Election al candidato especificado, esperando un Ack o timeout de respuesta.
 func (r *CandidateRole) collectVote(candidate int, resultsCh chan Vote) {
 	if r.isStopped() {
 		return
@@ -103,6 +110,9 @@ func (r *CandidateRole) collectVote(candidate int, resultsCh chan Vote) {
 	}
 }
 
+// Si el nodo, a partir de la eleccion que inicio previamente, recibio algun Ack de respuesta,
+// se emite un evento para señalizar la espera del inminente mensaje Coordinator.
+// Si no recibio ningun Ack, se autodesigna como lider, y broadcastea el mensaje Coordinator.
 func (r *CandidateRole) waitAndProcessResults(voteCollection *sync.WaitGroup, resultsCh chan Vote) {
 	if r.isStopped() {
 		return
@@ -138,6 +148,9 @@ func (r *CandidateRole) waitAndProcessResults(voteCollection *sync.WaitGroup, re
 	}
 }
 
+// Funcion auxiliar para enviar mensaje Election a traves de una conn, a otro candidato.
+// Si falla la escritura, intenta reconectarse una vez al candidato, ante la posibilidad de que
+// la conexion haya quedado rota si el candidato se cayo previamente.
 func (r *CandidateRole) writeElectionWithReconnect(conn net.Conn, candidate int) (bool, error) {
 	err := external.WriteElection(conn, uint32(r.hc.config.Id))
 	if err == nil {

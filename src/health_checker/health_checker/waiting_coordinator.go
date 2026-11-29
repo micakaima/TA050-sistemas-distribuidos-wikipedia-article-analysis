@@ -9,6 +9,12 @@ import (
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 )
 
+// Encapsulamiento del rol WaitingCoordinator y sus responsabilidades.
+// El nodo Health Checker asume este rol cuando recibio un Ack previamente durante una eleccion
+// que inicio, y se encuentra esperando el inminente mensaje Coordinator del lider que gano.
+// Cuando se quiera detener el rol, se señaliza para que se corten sus tareas, y se espera a
+// que se terminen de cortar estas mismas, ayudando a evitar race conditions durante las
+// transiciones de estado.
 type WaitingCoordinatorRole struct {
 	hc             *HealthChecker
 	prevLeader     int32
@@ -36,6 +42,8 @@ func (r *WaitingCoordinatorRole) Start() {
 	})
 }
 
+// Si el nodo fue recien levantado (lider=-1), espera un lider inicial por determinado tiempo,
+// y en caso de no recibir ninguno, inicia una eleccion.
 func (r *WaitingCoordinatorRole) waitInitialLeader() {
 	timeout := r.randomElectionIdleTime()
 	timer := time.NewTimer(timeout)
@@ -55,6 +63,10 @@ func (r *WaitingCoordinatorRole) waitInitialLeader() {
 	}
 }
 
+// Espera por un mensaje Coordinator de una eleccion previa.
+// Si el coordinador llego antes de la espera, cancela la espera.
+// Si el coordinador no llego despues de un determinado tiempo (por ej. el nuevo lider se
+// cayo apenas inicio) entonces vuelve a iniciar una eleccion.
 func (r *WaitingCoordinatorRole) waitForCoordinator() {
 	if r.coordinatorCameEarly() {
 		return
@@ -77,6 +89,7 @@ func (r *WaitingCoordinatorRole) waitForCoordinator() {
 	}
 }
 
+// Evalua si se recibio un mensaje Coordinator antes de empezar a esperarlo.
 func (r *WaitingCoordinatorRole) coordinatorCameEarly() bool {
 	currentLeader := r.hc.leaderId.Load()
 	if currentLeader == -1 || r.expectedLeader == -1 {

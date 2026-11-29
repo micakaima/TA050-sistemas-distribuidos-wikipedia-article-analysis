@@ -10,6 +10,12 @@ import (
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 )
 
+// Encapsulamiento del rol Follower / Peer y sus responsabilidades.
+// Maneja internamente un HeartbeatResponder que responde a los Heartbeats del lider con Acks.
+// Detecta la caida del lider e invoca una eleccion en tal caso.
+// Cuando se quiera detener el rol, se señaliza para que se corten sus tareas, y se espera a
+// que se terminen de cortar estas mismas, ayudando a evitar race conditions durante las
+// transiciones de estado.
 type FollowerRole struct {
 	hc                  *HealthChecker
 	responder           *HeartbeatResponder
@@ -49,6 +55,9 @@ func (r *FollowerRole) Start() {
 	})
 }
 
+// Escucha caidas de lider, y desencadena una nueva eleccion de lider.
+// Para evitar que todos los nodos desencadenen la eleccion al mismo tiempo, se define
+// un timeout random para desencadenar la nueva eleccion.
 func (r *FollowerRole) monitorLeaderLoop() {
 	slog.Info("Entered monitoring leader loop...")
 

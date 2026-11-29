@@ -52,6 +52,15 @@ type HealthCheckerConfig struct {
 	InitialWaitTime           int
 }
 
+// Nodo Health Checker: Se encarga de monitorear a los demas nodos del sistema, levantandolos
+// si se caen. Existe un cluster de nodos HealthChecker, que internamente implementa el
+// algoritmo de Bully para elegir al lider encargado de realizar el monitoreo principal.
+//   - El nodo lider envia Heartbeats a los nodos monitoreados, esperando acks como respuesta.
+//   - Los nodos follower / peer detectan cuando se cae el nodo lider, y en tal caso se dispara
+//     una eleccion.
+//
+// El envio y recepcion de Heartbeats se hace a traves de conexiones UDP, mientras que el
+// algoritmo de Bully se da a traves de conexiones TCP entre los nodos del cluster.
 type HealthChecker struct {
 	config         HealthCheckerConfig
 	leaderId       atomic.Int32
@@ -131,6 +140,10 @@ func (hc *HealthChecker) handleShutdown() {
 	hc.wg.Wait()
 }
 
+// El nodo Health Checker empieza asumiendo el rol de WaitingCoordinator.
+// Esto ayuda a que, en caso de ser un nodo caido, se le pueda notificar del lider actual,
+// y si no recibe ningun mensaje Coordinator en ese intervalo, lanza una eleccion.
+// Tambien ayuda a que se levanten los demas nodos del sistema antes de empezar los Heartbeat.
 func (hc *HealthChecker) run() {
 	var currentRole Role = NewWaitingCoordinatorRole(hc, -1, -1)
 	currentRole.Start()
@@ -161,6 +174,8 @@ func (hc *HealthChecker) handleEvent(ev Event, currentRole Role) Role {
 	return currentRole
 }
 
+// Procesa una peticion para iniciar una eleccion.
+// Solo comienza la eleccion si el nodo no es candidato para otra eleccion.
 func (hc *HealthChecker) handleElectionRequestEv(currentRole Role) Role {
 	if _, isCandidate := currentRole.(*CandidateRole); isCandidate {
 		return currentRole
@@ -171,6 +186,8 @@ func (hc *HealthChecker) handleElectionRequestEv(currentRole Role) Role {
 	return currentRole
 }
 
+// Procesa una peticion para esperar a un Coordinator inminente a llegar.
+// Solo espera al Coordinator si el nodo forma parte de una eleccion actualmente.
 func (hc *HealthChecker) handleWaitCoordinatorEv(currentRole Role, ev Event) Role {
 	if _, isCandidate := currentRole.(*CandidateRole); !isCandidate {
 		return currentRole
@@ -181,6 +198,7 @@ func (hc *HealthChecker) handleWaitCoordinatorEv(currentRole Role, ev Event) Rol
 	return currentRole
 }
 
+// Procesa un evento de cambio de lider, asumiendo el nuevo rol correspondiente.
 func (hc *HealthChecker) handleLeaderChangedEv(currentRole Role) Role {
 	currentRole.Stop()
 	newLeader := hc.leaderId.Load()
@@ -193,6 +211,7 @@ func (hc *HealthChecker) handleLeaderChangedEv(currentRole Role) Role {
 	return currentRole
 }
 
+// Escucha mensajes entrantes relacionados con la eleccion de lider.
 func (hc *HealthChecker) listenPeerMsgs(conn net.Conn) {
 	defer hc.closeIncomingConn(conn)
 	for hc.running.Load() {
@@ -210,6 +229,10 @@ func (hc *HealthChecker) listenPeerMsgs(conn net.Conn) {
 	}
 }
 
+// Ante la llegada de un mensaje de Election:
+//   - Si el ID del nodo es mayor al ID propuesto del candidato, responde con Ack.
+//   - Si por encima de lo anterior, el nodo es el lider actual, envia un Coordinator con su
+//     propio ID al emisor original.
 func (hc *HealthChecker) handleIncomingElection(conn net.Conn) {
 	candidateId, err := external.ReadElection(conn)
 	if err != nil {
@@ -236,6 +259,7 @@ func (hc *HealthChecker) handleIncomingElection(conn net.Conn) {
 	}
 }
 
+// Ante la llegada de un mensaje Coordinator, se señaliza el evento de nuevo lider.
 func (hc *HealthChecker) handleIncomingCoordinator(conn net.Conn) {
 	newLeader, err := external.ReadCoordinator(conn)
 	if err != nil {
@@ -246,6 +270,9 @@ func (hc *HealthChecker) handleIncomingCoordinator(conn net.Conn) {
 	hc.signalNewLeader(int32(newLeader))
 }
 
+// Funcion auxiliar para enviar mensaje Coordinator a traves de una conn, a otro candidato.
+// Si falla la escritura, intenta reconectarse una vez al candidato, ante la posibilidad de que
+// la conexion haya quedado rota si el candidato se cayo previamente.
 func (hc *HealthChecker) writeCoordinatorWithReconnect(conn net.Conn, candidate int) error {
 	err := external.WriteCoordinator(conn, uint32(hc.config.Id))
 	if err == nil {
@@ -268,6 +295,7 @@ func (hc *HealthChecker) writeCoordinatorWithReconnect(conn net.Conn, candidate 
 	return nil
 }
 
+// Envia mensajes Coordinator a todos los nodos, postulandose a si mismo.
 func (hc *HealthChecker) broadcastCoordinator() {
 	connsToNotify := hc.peerRegistry.GetAllOutgoingTCPConns()
 	for id, peerConn := range connsToNotify {

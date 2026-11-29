@@ -19,6 +19,12 @@ const (
 	NodeService
 )
 
+// Encapsulamiento del rol Leader y sus responsabilidades.
+// Maneja internamente un HeartbeatSender que envia Heartbeats periodicos a todos los nodos
+// que monitorea, incluyendo otros peers del cluster de Health Checkers.
+// Cuando se quiera detener el rol, se señaliza para que se corten sus tareas, y se espera a
+// que se terminen de cortar estas mismas, ayudando a evitar race conditions durante las
+// transiciones de estado.
 type LeaderRole struct {
 	hc             *HealthChecker
 	sender         *HeartbeatSender
@@ -53,6 +59,7 @@ func (r *LeaderRole) Start() {
 	})
 }
 
+// Escucha caidas de nodos, y provoca el posterior levantamiento del nodo.
 func (r *LeaderRole) reviveDeadNodesLoop() {
 	slog.Info("Entered heartbeat sending loop...")
 	for {
@@ -69,6 +76,9 @@ func (r *LeaderRole) reviveDeadNodesLoop() {
 	}
 }
 
+// Levanta el contenedor de un nodo especificado.
+// Si el nodo es un nodo peer (otro Health Checker), adicionalmente se envia el mensaje
+// Coordinator para avisarle quien es el lider actual.
 func (r *LeaderRole) raiseFallenNode(nodeName string) error {
 	if r.isStopped() {
 		return nil

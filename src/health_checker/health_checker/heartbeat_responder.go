@@ -12,6 +12,10 @@ import (
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 )
 
+// HeartbeatResponder encapsula la logica de la recepcion de Heartbeats y el envio de los
+// Acks de respuesta. Estos Heartbeats se reciben a traves de conexiones UDP.
+// Sirve tanto para utilizarse dentro los nodos monitoreados, como para los nodos peer del cluster
+// de Health Checkers.
 type HeartbeatResponder struct {
 	id      int
 	addr    *net.UDPAddr
@@ -72,6 +76,8 @@ func (r *HeartbeatResponder) Stop() {
 	r.wg.Wait()
 }
 
+// Loop principal de recepcion de Heartbeats.
+// Cuando se recibe un Heartbeat, se lo señaliza para evitar confundir al lider por muerto.
 func (r *HeartbeatResponder) listenHeartbeatsLoop() {
 	for r.running.Load() {
 		select {

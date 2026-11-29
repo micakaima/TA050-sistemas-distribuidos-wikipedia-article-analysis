@@ -18,6 +18,8 @@ type Target struct {
 	conn *net.UDPConn
 }
 
+// HeartbeatSender encapsula la logica del envio periodico de Heartbeats a los nodos monitoreados
+// especificados. Estos Heartbeats se envian a traves de conexiones UDP.
 type HeartbeatSender struct {
 	id                  int
 	targetHosts         []string
@@ -90,6 +92,10 @@ func (s *HeartbeatSender) Stop() {
 	s.wg.Wait()
 }
 
+// Loop principal de envio de Heartbeats.
+// Cada determinado intervalo se envia un Heartbeat, con reintentos configurables.
+// Si no recibe un Ack para ninguno de los reintentos, se cataloga al nodo como caido,
+// y se lo señaliza como tal.
 func (s *HeartbeatSender) sendHeartbeatsLoop(target Target, nodeName string) {
 	ticker := time.NewTicker(time.Duration(s.heartbeatInterval) * time.Second)
 	defer ticker.Stop()
@@ -138,6 +144,8 @@ func (s *HeartbeatSender) sendSingleHeartbeat(target Target, nodeName string) er
 	return nil
 }
 
+// Funcion auxiliar que permite retomar el envio de Heartbeats a un nodo previamente
+// caido, y posteriormente levantado.
 func (s *HeartbeatSender) restartHeartbeatsFor(targetHost string) error {
 	target, err := s.connectToTargetUDP(targetHost)
 	if err != nil {
