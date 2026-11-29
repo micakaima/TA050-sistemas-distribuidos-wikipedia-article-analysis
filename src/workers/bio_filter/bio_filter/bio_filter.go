@@ -7,6 +7,8 @@ import (
 	"sync"
 	"syscall"
 
+	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/pipeline"
+
 	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/logic"
 	generic "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/generic"
@@ -30,12 +32,11 @@ type Config struct {
 }
 
 type BioFilterWorker struct {
+	node                  *pipeline.Node
 	inputExchange         middleware.Middleware
 	outputExchange        middleware.ExchangeMiddleware
-	recvEofCountMap       map[uint64]int
 	imageDownloaderAmount int
 	imageDownloaderPrefix string
-	yearFilterAmount      int
 	heartbeatResponder    *hc.HeartbeatResponder
 }
 
@@ -58,15 +59,25 @@ func New(config Config) (*BioFilterWorker, error) {
 		outputExchange.Close()
 		return nil, err
 	}
-	return &BioFilterWorker{
+	worker := &BioFilterWorker{
 		inputExchange:         inputExchange,
 		outputExchange:        outputExchange,
-		recvEofCountMap:       map[uint64]int{},
 		imageDownloaderAmount: config.ImageDownloaderAmount,
 		imageDownloaderPrefix: config.ImageDownloaderPrefix,
-		yearFilterAmount:      config.YearFilterAmount,
 		heartbeatResponder:    heartbeatResponder,
-	}, nil
+	}
+	worker.node, err = pipeline.New(pipeline.Config{
+		Self:        utils.NodeKey(utils.BioFilterStage, config.Id),
+		Persistence: config.Persistence,
+		Senders:     func(uint64) []uint16 { return utils.NodeKeys(utils.YearFilterStage, config.YearFilterAmount) },
+		Accepts:     []messages.InnerMsgCode{messages.BioCandidateCode},
+		Process:     worker.process,
+		EOFTargets:  worker.eofTargets,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return worker, nil
 }
 
 func (w *BioFilterWorker) Run() {
@@ -76,6 +87,7 @@ func (w *BioFilterWorker) Run() {
 	var wg sync.WaitGroup
 
 	w.heartbeatResponder.Start()
+	w.node.Start()
 
 	utils.SpawnWithWG(&wg, func() {
 		w.inputExchange.StartConsuming(func(msg middleware.Message, ack, nack func()) {
@@ -100,73 +112,56 @@ func (w *BioFilterWorker) handleSignals(done chan struct{}) {
 	}()
 }
 
-func (w *BioFilterWorker) handleMessage(msg middleware.Message, ack, nack func()) {
-	switch msg.MsgCode {
-	case messages.BioCandidateCode:
-		batch, err := messages.BioCandidateBatchFromBytes([]byte(msg.Body))
-		if err != nil {
-			nack()
-			return
-		}
-		result := logic.FilterBioCandidates(*batch)
-
-		// Agrupar ImageCandidate por target node
-		imagesByNode := make(map[int]generic.Batch[*messages.ImageCandidate])
-		for _, item := range result.Items {
-			targetNode := utils.GetTargetNodeByArticleID(item.ArticleID, w.imageDownloaderAmount)
-			b, exists := imagesByNode[targetNode]
-			if !exists {
-				b = messages.NewEmptyImageCandidateBatch(0)
-			}
-			b.Add(item)
-			imagesByNode[targetNode] = b
-		}
-		for node, b := range imagesByNode {
-			resultMessage, err := middleware.NewMessage(msg.ClientID, messages.ImageCandidateCode, &b)
-			if err != nil {
-				nack()
-				return
-			}
-			routingKey := utils.GenerateRoutingKey(w.imageDownloaderPrefix, node)
-			if err := w.outputExchange.SendToKey(*resultMessage, routingKey); err != nil {
-				nack()
-				return
-			}
-		}
-	case messages.EOFCode:
-		w.recvEofCountMap[msg.ClientID]++
-		if w.recvEofCountMap[msg.ClientID] < w.yearFilterAmount {
-			ack()
-			return
-		}
-		delete(w.recvEofCountMap, msg.ClientID)
-
-		eof := messages.EofMsg{}
-		eofMessage, err := middleware.NewMessage(msg.ClientID, messages.EOFCode, &eof)
-		if err != nil {
-			nack()
-			return
-		}
-		for n := 0; n < w.imageDownloaderAmount; n++ {
-			routingKey := utils.GenerateRoutingKey(w.imageDownloaderPrefix, n)
-			if err := w.outputExchange.SendToKey(*eofMessage, routingKey); err != nil {
-				nack()
-				return
-			}
-		}
-	default:
-		nack()
-		return
-	}
-	ack()
-}
-
 func (w *BioFilterWorker) shutdown() {
 	w.heartbeatResponder.Stop()
+	// Antes de cerrar las conexiones: persiste y ackea lo pendiente.
+	w.node.Close()
 	if err := w.inputExchange.Close(); err != nil {
 		slog.Error("While closing input exchange", "err", err)
 	}
 	if err := w.outputExchange.Close(); err != nil {
 		slog.Error("While closing output exchange", "err", err)
 	}
+}
+
+func (w *BioFilterWorker) handleMessage(msg middleware.Message, ack, nack func()) {
+	w.node.Handle(msg, ack, nack)
+}
+
+func (w *BioFilterWorker) process(msg middleware.Message) ([]pipeline.Output, error) {
+	batch, err := messages.BioCandidateBatchFromBytes([]byte(msg.Body))
+	if err != nil {
+		return nil, err
+	}
+	result := logic.FilterBioCandidates(*batch)
+
+	// Agrupar ImageCandidate por target node
+	imagesByNode := make(map[int]generic.Batch[*messages.ImageCandidate])
+	for _, item := range result.Items {
+		targetNode := utils.GetTargetNodeByArticleID(item.ArticleID, w.imageDownloaderAmount)
+		b, exists := imagesByNode[targetNode]
+		if !exists {
+			b = messages.NewEmptyImageCandidateBatch(0)
+		}
+		b.Add(item)
+		imagesByNode[targetNode] = b
+	}
+	var outputs []pipeline.Output
+	for node, b := range imagesByNode {
+		routingKey := utils.GenerateRoutingKey(w.imageDownloaderPrefix, node)
+		out, err := pipeline.NewOutput(w.outputExchange, routingKey, messages.ImageCandidateCode, &b)
+		if err != nil {
+			return nil, err
+		}
+		outputs = append(outputs, out)
+	}
+	return outputs, nil
+}
+
+func (w *BioFilterWorker) eofTargets(uint64) []pipeline.Target {
+	var targets []pipeline.Target
+	for n := 0; n < w.imageDownloaderAmount; n++ {
+		targets = append(targets, pipeline.Target{Exchange: w.outputExchange, Key: utils.GenerateRoutingKey(w.imageDownloaderPrefix, n)})
+	}
+	return targets
 }
