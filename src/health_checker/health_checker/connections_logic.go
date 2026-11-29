@@ -10,13 +10,13 @@ import (
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 )
 
-func (m *HealthChecker) connectToPeer(id int, connectionAttempts int) (net.Conn, error) {
-	peerHost := fmt.Sprintf("%s_%d", m.config.HealthCheckerPrefix, id)
+func (hc *HealthChecker) connectToPeer(id int, connectionAttempts int) (net.Conn, error) {
+	peerHost := fmt.Sprintf("%s_%d", hc.config.HealthCheckerPrefix, id)
 	for range connectionAttempts {
-		conn, err := net.Dial("tcp", peerHost+":"+m.config.ElectionPort)
+		conn, err := net.Dial("tcp", peerHost+":"+hc.config.ElectionPort)
 		if err != nil {
 			slog.Warn(fmt.Sprintf("Retrying connection to %s...", peerHost))
-			time.Sleep(time.Duration(CONNECTION_ATTEMPTS_DELAY_MS) * time.Millisecond)
+			time.Sleep(time.Duration(hc.config.ConnectionAttemptsDelayMs) * time.Millisecond)
 			continue
 		}
 		return conn, nil
@@ -24,36 +24,36 @@ func (m *HealthChecker) connectToPeer(id int, connectionAttempts int) (net.Conn,
 	return nil, errors.New("Could not connect to Peer")
 }
 
-func (m *HealthChecker) acceptPeerConnections() {
-	for m.running.Load() {
-		conn, err := m.listener.Accept()
+func (hc *HealthChecker) acceptPeerConnections() {
+	for hc.running.Load() {
+		conn, err := hc.listener.Accept()
 		if err != nil {
-			if !m.running.Load() {
+			if !hc.running.Load() {
 				return
 			}
-			slog.Error("Error accepting peer connection", "node", m.config.Id, "err", err)
+			slog.Error("Error accepting peer connection", "node", hc.config.Id, "err", err)
 			return
 		}
 
-		m.peerRegistry.AddIncomingConn(conn)
-		utils.SpawnWithWG(&m.wg, func() {
-			m.listenPeerMsgs(conn)
+		hc.peerRegistry.AddIncomingConn(conn)
+		utils.SpawnWithWG(&hc.wg, func() {
+			hc.listenPeerMsgs(conn)
 		})
 	}
 }
 
-func (m *HealthChecker) tryReconnectToPeer(id int) (net.Conn, error) {
-	newConn, err := m.connectToPeer(id, 1)
+func (hc *HealthChecker) tryReconnectToPeer(id int) (net.Conn, error) {
+	newConn, err := hc.connectToPeer(id, 1)
 	if err != nil {
 		return nil, err
 	}
-	m.peerRegistry.UpdateOutgoingConn(id, newConn)
+	hc.peerRegistry.UpdateOutgoingConn(id, newConn)
 	return newConn, nil
 }
 
-func (m *HealthChecker) closeIncomingConn(conn net.Conn) {
+func (hc *HealthChecker) closeIncomingConn(conn net.Conn) {
 	if err := conn.Close(); err != nil {
 		slog.Debug("While closing Incoming Conn", "err", err)
 	}
-	m.peerRegistry.StopListening(conn)
+	hc.peerRegistry.StopListening(conn)
 }

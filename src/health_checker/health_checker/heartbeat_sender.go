@@ -19,23 +19,29 @@ type Target struct {
 }
 
 type HeartbeatSender struct {
-	id            int
-	heartbeatPort string
-	targetHosts   []string
-	targetsConn   map[string]Target
-	onNodeDead    func(nodeName string)
-	done          chan struct{}
-	mutex         sync.Mutex
-	wg            sync.WaitGroup
-	running       atomic.Bool
+	id                  int
+	targetHosts         []string
+	targetsConn         map[string]Target
+	onNodeDead          func(nodeName string)
+	heartbeatPort       string
+	heartbeatInterval   int
+	heartbeatTimeout    int
+	maxMissedHeartbeats int
+	done                chan struct{}
+	mutex               sync.Mutex
+	wg                  sync.WaitGroup
+	running             atomic.Bool
 }
 
-func NewHeartbeatSender(id int, targetHosts []string, heartbeatPort string, onNodeDead func(nodeName string)) *HeartbeatSender {
+func NewHeartbeatSender(config HealthCheckerConfig, targetHosts []string, onNodeDead func(nodeName string)) *HeartbeatSender {
 	return &HeartbeatSender{
-		id:            id,
-		targetHosts:   targetHosts,
-		heartbeatPort: heartbeatPort,
-		onNodeDead:    onNodeDead,
+		id:                  config.Id,
+		targetHosts:         targetHosts,
+		heartbeatPort:       config.HeartBeatPort,
+		heartbeatInterval:   config.HeartbeatIntervalSec,
+		heartbeatTimeout:    config.HeartbeatTimeoutSec,
+		maxMissedHeartbeats: config.MaxMissedHeartbeats,
+		onNodeDead:          onNodeDead,
 	}
 }
 
@@ -85,7 +91,7 @@ func (s *HeartbeatSender) Stop() {
 }
 
 func (s *HeartbeatSender) sendHeartbeatsLoop(target Target, nodeName string) {
-	ticker := time.NewTicker(HEARTBEAT_INTERVAL)
+	ticker := time.NewTicker(time.Duration(s.heartbeatInterval) * time.Second)
 	defer ticker.Stop()
 
 	missedHeartbeats := 0
@@ -97,7 +103,7 @@ func (s *HeartbeatSender) sendHeartbeatsLoop(target Target, nodeName string) {
 			if !s.running.Load() {
 				return
 			}
-			if missedHeartbeats >= MAX_MISSED_HEARTBEATS || target.addr == nil {
+			if missedHeartbeats >= s.maxMissedHeartbeats || target.addr == nil {
 				slog.Info(fmt.Sprintf("Detected Unresponsive Node: %s", nodeName))
 				delete(s.targetsConn, nodeName)
 				s.onNodeDead(nodeName)
@@ -118,7 +124,7 @@ func (s *HeartbeatSender) sendSingleHeartbeat(target Target, nodeName string) er
 	if err := external.SendPacketUDP(heartbeatPkt, target.conn, target.addr); err != nil {
 		return err
 	}
-	recvPkt, remoteAddr, err := external.ReadUDPPacketWithDeadline(target.conn, HEARTBEAT_TIMEOUT)
+	recvPkt, remoteAddr, err := external.ReadUDPPacketWithDeadline(target.conn, time.Duration(s.heartbeatTimeout)*time.Second)
 	if err != nil {
 		return err
 	}

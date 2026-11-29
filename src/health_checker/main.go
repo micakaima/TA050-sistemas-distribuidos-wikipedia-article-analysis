@@ -22,9 +22,29 @@ func loadConfig() (checker.HealthCheckerConfig, error) {
 		return checker.HealthCheckerConfig{}, fmt.Errorf(errors.ConfigSetupError, "HEALTH_CHECKER_PREFIX")
 	}
 
+	healthCheckerAmount, err := strconv.Atoi(os.Getenv("HEALTH_CHECKER_AMOUNT"))
+	if err != nil {
+		return checker.HealthCheckerConfig{}, fmt.Errorf(errors.ConfigSetupError, "HEALTH_CHECKER_AMOUNT")
+	}
+
+	connectionAttempts, err := strconv.Atoi(os.Getenv("CONNECTION_ATTEMPS"))
+	if err != nil {
+		return checker.HealthCheckerConfig{}, fmt.Errorf(errors.ConfigSetupError, "CONNECTION_ATTEMPS")
+	}
+
+	connectionAttemptsDelayMs, err := strconv.Atoi(os.Getenv("CONNECTION_ATTEMPS_DELAY_MS"))
+	if err != nil {
+		return checker.HealthCheckerConfig{}, fmt.Errorf(errors.ConfigSetupError, "CONNECTION_ATTEMPS_DELAY_MS")
+	}
+
 	electionPort := os.Getenv("ELECTION_PORT")
 	if electionPort == "" {
 		return checker.HealthCheckerConfig{}, fmt.Errorf(errors.ConfigSetupError, "ELECTION_PORT")
+	}
+
+	electionTimeout, err := strconv.Atoi(os.Getenv("ELECTION_TIMEOUT_SEC"))
+	if err != nil {
+		return checker.HealthCheckerConfig{}, fmt.Errorf(errors.ConfigSetupError, "ELECTION_TIMEOUT_SEC")
 	}
 
 	heartBeatPort := os.Getenv("HEART_BEAT_PORT")
@@ -32,9 +52,34 @@ func loadConfig() (checker.HealthCheckerConfig, error) {
 		return checker.HealthCheckerConfig{}, fmt.Errorf(errors.ConfigSetupError, "HEART_BEAT_PORT")
 	}
 
-	healthCheckerAmount, err := strconv.Atoi(os.Getenv("HEALTH_CHECKER_AMOUNT"))
+	heartbeatInterval, err := strconv.Atoi(os.Getenv("HEARTBEAT_INTERVAL_SEC"))
 	if err != nil {
-		return checker.HealthCheckerConfig{}, fmt.Errorf(errors.ConfigSetupError, "HEALTH_CHECKER_AMOUNT")
+		return checker.HealthCheckerConfig{}, fmt.Errorf(errors.ConfigSetupError, "HEARTBEAT_INTERVAL_SEC")
+	}
+
+	heartbeatTimeout, err := strconv.Atoi(os.Getenv("HEARTBEAT_TIMEOUT_SEC"))
+	if err != nil {
+		return checker.HealthCheckerConfig{}, fmt.Errorf(errors.ConfigSetupError, "HEARTBEAT_TIMEOUT_SEC")
+	}
+
+	maxMissedHeartbeats, err := strconv.Atoi(os.Getenv("MAX_MISSED_HEARTBEATS"))
+	if err != nil {
+		return checker.HealthCheckerConfig{}, fmt.Errorf(errors.ConfigSetupError, "MAX_MISSED_HEARTBEATS")
+	}
+
+	coordinatorTimeout, err := strconv.Atoi(os.Getenv("COORDINATOR_TIMEOUT_SEC"))
+	if err != nil {
+		return checker.HealthCheckerConfig{}, fmt.Errorf(errors.ConfigSetupError, "COORDINATOR_TIMEOUT_SEC")
+	}
+
+	baseLeaderDeadTimeout, err := strconv.Atoi(os.Getenv("LEADER_DEAD_TIMEOUT_SEC"))
+	if err != nil {
+		return checker.HealthCheckerConfig{}, fmt.Errorf(errors.ConfigSetupError, "LEADER_DEAD_TIMEOUT_SEC")
+	}
+
+	initialWaitTime, err := strconv.Atoi(os.Getenv("INITIAL_WAIT_TIME_SEC"))
+	if err != nil {
+		return checker.HealthCheckerConfig{}, fmt.Errorf(errors.ConfigSetupError, "INITIAL_WAIT_TIME_SEC")
 	}
 
 	nodes := os.Getenv("MONITORED_NODES")
@@ -51,12 +96,21 @@ func loadConfig() (checker.HealthCheckerConfig, error) {
 	}
 
 	return checker.HealthCheckerConfig{
-		Id:                  id,
-		HealthCheckerPrefix: healthCheckerPrefix,
-		HealthCheckerAmount: healthCheckerAmount,
-		ElectionPort:        electionPort,
-		HeartBeatPort:       heartBeatPort,
-		MonitoredNodes:      monitoredNodes,
+		Id:                        id,
+		MonitoredNodes:            monitoredNodes,
+		HealthCheckerPrefix:       healthCheckerPrefix,
+		HealthCheckerAmount:       healthCheckerAmount,
+		ConnectionAttempts:        connectionAttempts,
+		ConnectionAttemptsDelayMs: connectionAttemptsDelayMs,
+		ElectionPort:              electionPort,
+		ElectionTimeoutSec:        electionTimeout,
+		HeartBeatPort:             heartBeatPort,
+		HeartbeatIntervalSec:      heartbeatInterval,
+		HeartbeatTimeoutSec:       heartbeatTimeout,
+		MaxMissedHeartbeats:       maxMissedHeartbeats,
+		CoordinatorTimeout:        coordinatorTimeout,
+		BaseLeaderDeadTimeout:     baseLeaderDeadTimeout,
+		InitialWaitTime:           initialWaitTime,
 	}, nil
 }
 

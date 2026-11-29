@@ -37,7 +37,7 @@ func (r *WaitingCoordinatorRole) Start() {
 }
 
 func (r *WaitingCoordinatorRole) waitInitialLeader() {
-	timeout := randomElectionIdleTime()
+	timeout := r.randomElectionIdleTime()
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 
@@ -59,7 +59,7 @@ func (r *WaitingCoordinatorRole) waitForCoordinator() {
 	if r.coordinatorCameEarly() {
 		return
 	}
-	timer := time.NewTimer(COORDINATOR_TIMEOUT)
+	timer := time.NewTimer(time.Duration(r.hc.config.CoordinatorTimeout) * time.Second)
 	defer timer.Stop()
 
 	select {
@@ -85,9 +85,9 @@ func (r *WaitingCoordinatorRole) coordinatorCameEarly() bool {
 	return r.prevLeader != currentLeader || currentLeader >= r.expectedLeader
 }
 
-func randomElectionIdleTime() time.Duration {
+func (r *WaitingCoordinatorRole) randomElectionIdleTime() time.Duration {
 	pasos := rand.IntN(8)
-	return 10*time.Second + time.Duration(pasos)*200*time.Millisecond
+	return time.Duration(r.hc.config.InitialWaitTime)*time.Second + time.Duration(pasos)*200*time.Millisecond
 }
 
 func (r *WaitingCoordinatorRole) Stop() {

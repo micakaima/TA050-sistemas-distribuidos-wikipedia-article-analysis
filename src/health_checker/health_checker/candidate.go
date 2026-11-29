@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net"
 	"sync"
+	"time"
 
 	external "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/external/codec"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
@@ -86,7 +87,7 @@ func (r *CandidateRole) collectVote(candidate int, resultsCh chan Vote) {
 	}
 	slog.Info(fmt.Sprintf("Sent Election Message to: ID=%d", candidate))
 
-	msgType, err := external.ReadMsgCodeWithDeadline(conn, ELECTION_TIMEOUT)
+	msgType, err := external.ReadMsgCodeWithDeadline(conn, time.Duration(r.hc.config.ElectionTimeoutSec)*time.Second)
 	if err != nil {
 		if r.isStopped() {
 			return

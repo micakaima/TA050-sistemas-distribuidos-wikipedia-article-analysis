@@ -9,30 +9,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
-	"time"
 
 	external "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/external/codec"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 	registry "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/health_checker/peer_registry"
-)
-
-const (
-	CONNECTION_ATTEMPTS          = 5
-	CONNECTION_ATTEMPTS_DELAY_MS = 1000
-	ELECTION_TIMEOUT             = 3 * time.Second
-	HEARTBEAT_INTERVAL           = 2 * time.Second
-	HEARTBEAT_TIMEOUT            = 1 * time.Second
-	MAX_MISSED_HEARTBEATS        = 3
-	COORDINATOR_TIMEOUT          = 5 * time.Second
-)
-
-type NodeState int32
-
-const (
-	StateFollower NodeState = iota
-	StateCandidate
-	StateWaitingCoordinator
-	StateLeader
 )
 
 type EventType int
@@ -55,30 +35,34 @@ type Role interface {
 }
 
 type HealthCheckerConfig struct {
-	Id                  int
-	Retries             int
-	MonitoredNodes      []string
-	HealthCheckerPrefix string
-	HealthCheckerAmount int
-	ElectionPort        string
-	HealthCheckPort     string
-	HeartBeatPort       string
-	InitialLeader       int
+	Id                        int
+	MonitoredNodes            []string
+	HealthCheckerPrefix       string
+	HealthCheckerAmount       int
+	ConnectionAttempts        int
+	ConnectionAttemptsDelayMs int
+	ElectionPort              string
+	ElectionTimeoutSec        int
+	HeartBeatPort             string
+	HeartbeatIntervalSec      int
+	HeartbeatTimeoutSec       int
+	MaxMissedHeartbeats       int
+	CoordinatorTimeout        int
+	BaseLeaderDeadTimeout     int
+	InitialWaitTime           int
 }
 
 type HealthChecker struct {
-	config             HealthCheckerConfig
-	leaderId           atomic.Int32
-	listener           net.Listener
-	monitoredNodes     []string
-	peerRegistry       *registry.PeerRegistry
-	eventCh            chan Event
-	done               chan struct{}
-	mutex              sync.Mutex
-	wg                 sync.WaitGroup
-	running            atomic.Bool
-	heartbeatSender    *HeartbeatSender
-	heartbeatResponder *HeartbeatResponder
+	config         HealthCheckerConfig
+	leaderId       atomic.Int32
+	listener       net.Listener
+	monitoredNodes []string
+	peerRegistry   *registry.PeerRegistry
+	eventCh        chan Event
+	done           chan struct{}
+	mutex          sync.Mutex
+	wg             sync.WaitGroup
+	running        atomic.Bool
 }
 
 func NewHealthChecker(config HealthCheckerConfig) (*HealthChecker, error) {
@@ -88,7 +72,7 @@ func NewHealthChecker(config HealthCheckerConfig) (*HealthChecker, error) {
 		return nil, err
 	}
 
-	manager := &HealthChecker{
+	checker := &HealthChecker{
 		config:         config,
 		listener:       listener,
 		monitoredNodes: config.MonitoredNodes,
@@ -97,226 +81,218 @@ func NewHealthChecker(config HealthCheckerConfig) (*HealthChecker, error) {
 		done:           make(chan struct{}),
 		mutex:          sync.Mutex{},
 	}
-	manager.leaderId.Store(-1)
-	manager.running.Store(true)
-	manager.heartbeatSender = nil
-	manager.heartbeatResponder = nil
-	return manager, nil
+	checker.leaderId.Store(-1)
+	checker.running.Store(true)
+	return checker, nil
 }
 
-func (m *HealthChecker) Start() error {
-	defer m.listener.Close()
+func (hc *HealthChecker) Start() error {
+	defer hc.listener.Close()
 	done := make(chan struct{})
-	m.handleSignals(done)
+	hc.handleSignals(done)
 	defer close(done)
 
-	utils.SpawnWithWG(&m.wg, m.acceptPeerConnections)
-	for i := range m.config.HealthCheckerAmount {
-		if i == m.config.Id {
+	utils.SpawnWithWG(&hc.wg, hc.acceptPeerConnections)
+	for i := range hc.config.HealthCheckerAmount {
+		if i == hc.config.Id {
 			continue
 		}
-		conn, err := m.connectToPeer(i, CONNECTION_ATTEMPTS)
+		conn, err := hc.connectToPeer(i, hc.config.ConnectionAttempts)
 		if err != nil {
-			m.handleShutdown()
+			hc.handleShutdown()
 			return err
 		}
-		m.peerRegistry.AddOutgoingTCPConn(i, conn)
+		hc.peerRegistry.AddOutgoingTCPConn(i, conn)
 	}
 
-	m.run()
-	m.handleShutdown()
+	hc.run()
+	hc.handleShutdown()
 	return nil
 }
 
-func (checker *HealthChecker) handleSignals(done chan struct{}) {
+func (hc *HealthChecker) handleSignals(done chan struct{}) {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
 		select {
 		case <-signals:
 			slog.Info("SIGTERM signal received")
-			checker.running.Store(false)
-			close(checker.done)
-			checker.listener.Close()
+			hc.running.Store(false)
+			close(hc.done)
+			hc.listener.Close()
 		case <-done:
 			return
 		}
 	}()
 }
 
-func (m *HealthChecker) handleShutdown() {
-	if m.heartbeatResponder != nil {
-		m.heartbeatResponder.Stop()
-	}
-	if m.heartbeatSender != nil {
-		m.heartbeatSender.Stop()
-	}
-	m.peerRegistry.ClearRegistry()
-	m.wg.Wait()
+func (hc *HealthChecker) handleShutdown() {
+	hc.peerRegistry.ClearRegistry()
+	hc.wg.Wait()
 }
 
-func (m *HealthChecker) run() {
-	var currentRole Role = NewWaitingCoordinatorRole(m, -1, -1)
+func (hc *HealthChecker) run() {
+	var currentRole Role = NewWaitingCoordinatorRole(hc, -1, -1)
 	currentRole.Start()
 	defer func() {
 		if currentRole != nil {
 			currentRole.Stop()
 		}
 	}()
-	for m.running.Load() {
+	for hc.running.Load() {
 		select {
-		case ev := <-m.eventCh:
-			currentRole = m.handleEvent(ev, currentRole)
-		case <-m.done:
+		case ev := <-hc.eventCh:
+			currentRole = hc.handleEvent(ev, currentRole)
+		case <-hc.done:
 			return
 		}
 	}
 }
 
-func (m *HealthChecker) handleEvent(ev Event, currentRole Role) Role {
+func (hc *HealthChecker) handleEvent(ev Event, currentRole Role) Role {
 	switch ev.eventType {
 	case ElectionRequestEv:
-		return m.handleElectionRequestEv(currentRole)
+		return hc.handleElectionRequestEv(currentRole)
 	case WaitCoordinatorEv:
-		return m.handleWaitCoordinatorEv(currentRole, ev)
+		return hc.handleWaitCoordinatorEv(currentRole, ev)
 	case LeaderChangedEv:
-		return m.handleLeaderChangedEv(currentRole)
+		return hc.handleLeaderChangedEv(currentRole)
 	}
 	return currentRole
 }
 
-func (m *HealthChecker) handleElectionRequestEv(currentRole Role) Role {
+func (hc *HealthChecker) handleElectionRequestEv(currentRole Role) Role {
 	if _, isCandidate := currentRole.(*CandidateRole); isCandidate {
 		return currentRole
 	}
 	currentRole.Stop()
-	currentRole = NewCandidateRole(m)
+	currentRole = NewCandidateRole(hc)
 	currentRole.Start()
 	return currentRole
 }
 
-func (m *HealthChecker) handleWaitCoordinatorEv(currentRole Role, ev Event) Role {
+func (hc *HealthChecker) handleWaitCoordinatorEv(currentRole Role, ev Event) Role {
 	if _, isCandidate := currentRole.(*CandidateRole); !isCandidate {
 		return currentRole
 	}
 	currentRole.Stop()
-	currentRole = NewWaitingCoordinatorRole(m, ev.prevLeader, ev.expectedNewLeader)
+	currentRole = NewWaitingCoordinatorRole(hc, ev.prevLeader, ev.expectedNewLeader)
 	currentRole.Start()
 	return currentRole
 }
 
-func (m *HealthChecker) handleLeaderChangedEv(currentRole Role) Role {
+func (hc *HealthChecker) handleLeaderChangedEv(currentRole Role) Role {
 	currentRole.Stop()
-	newLeader := m.leaderId.Load()
-	if int(newLeader) == m.config.Id {
-		currentRole = NewLeaderRole(m)
+	newLeader := hc.leaderId.Load()
+	if int(newLeader) == hc.config.Id {
+		currentRole = NewLeaderRole(hc)
 	} else {
-		currentRole = NewFollowerRole(m, newLeader)
+		currentRole = NewFollowerRole(hc, newLeader)
 	}
 	currentRole.Start()
 	return currentRole
 }
 
-func (m *HealthChecker) listenPeerMsgs(conn net.Conn) {
-	defer m.closeIncomingConn(conn)
-	for m.running.Load() {
+func (hc *HealthChecker) listenPeerMsgs(conn net.Conn) {
+	defer hc.closeIncomingConn(conn)
+	for hc.running.Load() {
 		msgType, err := external.ReadMsgCode(conn)
 		if err != nil {
 			slog.Debug("While reading message type", "err", err)
 			return
 		}
 		if msgType == external.Election {
-			m.handleIncomingElection(conn)
+			hc.handleIncomingElection(conn)
 		}
 		if msgType == external.Coordinator {
-			m.handleIncomingCoordinator(conn)
+			hc.handleIncomingCoordinator(conn)
 		}
 	}
 }
 
-func (m *HealthChecker) handleIncomingElection(conn net.Conn) {
+func (hc *HealthChecker) handleIncomingElection(conn net.Conn) {
 	candidateId, err := external.ReadElection(conn)
 	if err != nil {
 		slog.Debug("While reading election message", "err", err)
 		return
 	}
-	if uint32(m.config.Id) > candidateId {
+	if uint32(hc.config.Id) > candidateId {
 		if err := external.WriteAck(conn); err != nil {
 			slog.Debug("While writing Election Ack message", "err", err)
 			return
 		}
 		slog.Info(fmt.Sprintf("Responded Ack for Election Msg from: ID=%d", candidateId))
-		if m.leaderId.Load() == int32(m.config.Id) {
-			connToNotify, ok := m.peerRegistry.GetOutgoingTCPConn(int(candidateId))
+		if hc.leaderId.Load() == int32(hc.config.Id) {
+			connToNotify, ok := hc.peerRegistry.GetOutgoingTCPConn(int(candidateId))
 			if !ok {
 				return
 			}
-			if err := m.writeCoordinatorWithReconnect(connToNotify, int(candidateId)); err != nil {
+			if err := hc.writeCoordinatorWithReconnect(connToNotify, int(candidateId)); err != nil {
 				slog.Debug("While writing Coordinator message", "err", err)
 			}
 			return
 		}
-		m.requestElection()
+		hc.requestElection()
 	}
 }
 
-func (m *HealthChecker) handleIncomingCoordinator(conn net.Conn) {
+func (hc *HealthChecker) handleIncomingCoordinator(conn net.Conn) {
 	newLeader, err := external.ReadCoordinator(conn)
 	if err != nil {
 		slog.Debug("While reading Election message", "err", err)
 		return
 	}
 	slog.Info(fmt.Sprintf("Received Coordinator Message. New leader: %d", newLeader))
-	m.signalNewLeader(int32(newLeader))
+	hc.signalNewLeader(int32(newLeader))
 }
 
-func (m *HealthChecker) writeCoordinatorWithReconnect(conn net.Conn, candidate int) error {
-	err := external.WriteCoordinator(conn, uint32(m.config.Id))
+func (hc *HealthChecker) writeCoordinatorWithReconnect(conn net.Conn, candidate int) error {
+	err := external.WriteCoordinator(conn, uint32(hc.config.Id))
 	if err == nil {
 		return nil
 	}
 	slog.Debug("While writing Coordinator message", "candidate", candidate, "err", err)
-	if !m.running.Load() {
+	if !hc.running.Load() {
 		return nil
 	}
 
-	newConn, err := m.tryReconnectToPeer(candidate)
+	newConn, err := hc.tryReconnectToPeer(candidate)
 	if err != nil {
 		slog.Debug("Could not reconnect to candidate", "candidate", candidate, "err", err)
 		return err
 	}
-	if err := external.WriteCoordinator(newConn, uint32(m.config.Id)); err != nil {
+	if err := external.WriteCoordinator(newConn, uint32(hc.config.Id)); err != nil {
 		slog.Debug("While writing Coordinator message after reconnect", "candidate", candidate, "err", err)
 		return err
 	}
 	return nil
 }
 
-func (m *HealthChecker) broadcastCoordinator() {
-	connsToNotify := m.peerRegistry.GetAllOutgoingTCPConns()
+func (hc *HealthChecker) broadcastCoordinator() {
+	connsToNotify := hc.peerRegistry.GetAllOutgoingTCPConns()
 	for id, peerConn := range connsToNotify {
-		if err := m.writeCoordinatorWithReconnect(peerConn, id); err != nil {
+		if err := hc.writeCoordinatorWithReconnect(peerConn, id); err != nil {
 			slog.Debug("Could not reach peer for Coordinator Message", "err", err)
 		}
 		slog.Info(fmt.Sprintf("Sent Coordinator Message to: ID=%d", id))
 	}
 }
 
-func (m *HealthChecker) requestElection() {
-	m.emitEvent(Event{eventType: ElectionRequestEv})
+func (hc *HealthChecker) requestElection() {
+	hc.emitEvent(Event{eventType: ElectionRequestEv})
 }
 
-func (m *HealthChecker) signalNewLeader(id int32) {
-	m.leaderId.Store(id)
-	m.emitEvent(Event{eventType: LeaderChangedEv})
+func (hc *HealthChecker) signalNewLeader(id int32) {
+	hc.leaderId.Store(id)
+	hc.emitEvent(Event{eventType: LeaderChangedEv})
 }
 
-func (m *HealthChecker) emitEvent(ev Event) {
-	if !m.running.Load() {
+func (hc *HealthChecker) emitEvent(ev Event) {
+	if !hc.running.Load() {
 		return
 	}
 	select {
-	case m.eventCh <- ev:
-	case <-m.done:
+	case hc.eventCh <- ev:
+	case <-hc.done:
 	}
 }

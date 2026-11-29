@@ -52,7 +52,7 @@ func (r *FollowerRole) Start() {
 func (r *FollowerRole) monitorLeaderLoop() {
 	slog.Info("Entered monitoring leader loop...")
 
-	timeout := randomMonitorTimeout()
+	timeout := r.randomMonitorTimeout()
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 
@@ -85,6 +85,10 @@ func (r *FollowerRole) onPing() {
 	}
 }
 
+func (r *FollowerRole) randomMonitorTimeout() time.Duration {
+	return time.Duration(r.hc.config.BaseLeaderDeadTimeout)*time.Second + time.Duration(rand.IntN(2000))*time.Millisecond
+}
+
 func resetTimer(timer *time.Timer, newDuration time.Duration) {
 	if !timer.Stop() {
 		select {
@@ -93,10 +97,6 @@ func resetTimer(timer *time.Timer, newDuration time.Duration) {
 		}
 	}
 	timer.Reset(newDuration)
-}
-
-func randomMonitorTimeout() time.Duration {
-	return 5*time.Second + time.Duration(rand.IntN(2000))*time.Millisecond
 }
 
 func (r *FollowerRole) Stop() {

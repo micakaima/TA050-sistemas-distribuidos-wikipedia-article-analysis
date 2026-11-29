@@ -12,26 +12,35 @@ import (
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 )
 
+type NodeKind int
+
+const (
+	NodePeer NodeKind = iota
+	NodeService
+)
+
 type LeaderRole struct {
-	hc         *HealthChecker
-	sender     *HeartbeatSender
-	stopCh     chan struct{}
-	nodeDeadCh chan string
-	wg         sync.WaitGroup
+	hc             *HealthChecker
+	sender         *HeartbeatSender
+	monitoredNodes map[string]NodeKind
+	stopCh         chan struct{}
+	nodeDeadCh     chan string
+	wg             sync.WaitGroup
 }
 
 func NewLeaderRole(checker *HealthChecker) *LeaderRole {
-	bufSize := max(1, len(checker.getTargetNodes()))
+	bufSize := max(1, len(checker.monitoredNodes))
 	return &LeaderRole{
-		hc:         checker,
-		stopCh:     make(chan struct{}),
-		nodeDeadCh: make(chan string, bufSize),
+		hc:             checker,
+		monitoredNodes: make(map[string]NodeKind),
+		stopCh:         make(chan struct{}),
+		nodeDeadCh:     make(chan string, bufSize),
 	}
 }
 
 func (r *LeaderRole) Start() {
-	targetNodes := r.hc.getTargetNodes()
-	sender := NewHeartbeatSender(r.hc.config.Id, targetNodes, r.hc.config.HeartBeatPort, r.onNodeDead)
+	targetNodes := r.getTargetNodes()
+	sender := NewHeartbeatSender(r.hc.config, targetNodes, r.onNodeDead)
 	if err := sender.Start(); err != nil {
 		slog.Debug("While starting Health Sender", "err", err)
 		return
@@ -61,6 +70,9 @@ func (r *LeaderRole) reviveDeadNodesLoop() {
 }
 
 func (r *LeaderRole) raiseFallenNode(nodeName string) error {
+	if r.isStopped() {
+		return nil
+	}
 	nodeId, err := strconv.Atoi(nodeName[len(nodeName)-1:])
 	if err != nil {
 		return err
@@ -69,17 +81,19 @@ func (r *LeaderRole) raiseFallenNode(nodeName string) error {
 		slog.Error(fmt.Sprintf("While restarting container %s", nodeName), "err", err)
 		return err
 	}
-	waitForPeerRestart(r.stopCh, r.hc.done, 1*time.Second)
-	newConn, err := r.hc.connectToPeer(nodeId, CONNECTION_ATTEMPTS)
-	if err != nil {
-		return err
+	if NodeKind(r.monitoredNodes[nodeName]) == NodePeer {
+		waitForPeerRestart(r.stopCh, r.hc.done, 1*time.Second)
+		newConn, err := r.hc.connectToPeer(nodeId, r.hc.config.ConnectionAttempts)
+		if err != nil {
+			return err
+		}
+		r.hc.peerRegistry.UpdateOutgoingConn(nodeId, newConn)
+		if err := external.WriteCoordinator(newConn, uint32(r.hc.config.Id)); err != nil {
+			slog.Error("Could not reach peer for Coordinator Message", "err", err)
+			return err
+		}
+		slog.Info(fmt.Sprintf("Sent Coordinator Message to: ID=%d", nodeId))
 	}
-	r.hc.peerRegistry.UpdateOutgoingConn(nodeId, newConn)
-	if err := external.WriteCoordinator(newConn, uint32(r.hc.config.Id)); err != nil {
-		slog.Error("Could not reach peer for Coordinator Message", "err", err)
-		return err
-	}
-	slog.Info(fmt.Sprintf("Sent Coordinator Message to: ID=%d", nodeId))
 	if r.sender != nil && r.sender.running.Load() {
 		r.sender.restartHeartbeatsFor(nodeName)
 	}
@@ -106,17 +120,21 @@ func waitForPeerRestart(stopCh <-chan struct{}, done <-chan struct{}, delay time
 	}
 }
 
-func (m *HealthChecker) getTargetNodes() []string {
-	targetHosts := make([]string, 0, m.config.HealthCheckerAmount-1)
-	for i := range m.config.HealthCheckerAmount {
-		if i == m.config.Id {
+func (r *LeaderRole) getTargetNodes() []string {
+	targetHosts := make([]string, 0, r.hc.config.HealthCheckerAmount-1+len(r.hc.monitoredNodes))
+	for i := range r.hc.config.HealthCheckerAmount {
+		if i == r.hc.config.Id {
 			continue
 		}
-		host := fmt.Sprintf("%s_%d", m.config.HealthCheckerPrefix, i)
+		host := fmt.Sprintf("%s_%d", r.hc.config.HealthCheckerPrefix, i)
 		targetHosts = append(targetHosts, host)
+		r.monitoredNodes[host] = NodePeer
 	}
-	if len(m.monitoredNodes) > 0 {
-		targetHosts = append(targetHosts, m.monitoredNodes...)
+	if len(r.hc.monitoredNodes) > 0 {
+		for _, host := range r.hc.monitoredNodes {
+			targetHosts = append(targetHosts, host)
+			r.monitoredNodes[host] = NodeService
+		}
 	}
 	return targetHosts
 }
@@ -127,6 +145,17 @@ func (r *LeaderRole) onNodeDead(nodeName string) {
 	case <-r.stopCh:
 	case <-r.hc.done:
 	default:
+	}
+}
+
+func (r *LeaderRole) isStopped() bool {
+	select {
+	case <-r.stopCh:
+		return true
+	case <-r.hc.done:
+		return true
+	default:
+		return !r.hc.running.Load()
 	}
 }
 
