@@ -7,6 +7,8 @@ import (
 	"sync"
 	"syscall"
 
+	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/pipeline"
+
 	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
@@ -28,19 +30,12 @@ type OldArticlesAveragerConfig struct {
 }
 
 type OldArticlesAveragerWorker struct {
+	node                     *pipeline.Node
 	inputExchange            middleware.Middleware
 	outputExchange           middleware.ExchangeMiddleware
-	clientStates             map[uint64]*ClientState
 	aboveAverageFilterAmount int
 	aboveAverageFilterPrefix string
-	yearSplitterAmount       int
 	heartbeatResponder       *hc.HeartbeatResponder
-}
-
-type ClientState struct {
-	totalWords        uint32
-	totalCount        uint32
-	totalReceivedEofs int
 }
 
 func New(config OldArticlesAveragerConfig) (*OldArticlesAveragerWorker, error) {
@@ -65,15 +60,27 @@ func New(config OldArticlesAveragerConfig) (*OldArticlesAveragerWorker, error) {
 		return nil, err
 	}
 
-	return &OldArticlesAveragerWorker{
+	worker := &OldArticlesAveragerWorker{
 		inputExchange:            inputExchange,
 		outputExchange:           outputExchange,
-		clientStates:             map[uint64]*ClientState{},
 		aboveAverageFilterAmount: config.AboveAverageFilterAmount,
 		aboveAverageFilterPrefix: config.AboveAverageFilterPrefix,
-		yearSplitterAmount:       config.YearSplitterAmount,
 		heartbeatResponder:       heartbeatResponder,
-	}, nil
+	}
+	worker.node, err = pipeline.New(pipeline.Config{
+		Self:        utils.NodeKey(utils.OldArticlesAveragerStage, config.Id),
+		Persistence: config.Persistence,
+		Senders:     func(uint64) []uint16 { return utils.NodeKeys(utils.YearSplitterStage, config.YearSplitterAmount) },
+		Accepts:     []messages.InnerMsgCode{messages.OldArticleCountCode},
+		Process:     worker.validate,
+		Retain:      true,
+		Finish:      worker.finish,
+		EOFTargets:  worker.eofTargets,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return worker, nil
 }
 
 func (w *OldArticlesAveragerWorker) Run() {
@@ -83,6 +90,7 @@ func (w *OldArticlesAveragerWorker) Run() {
 	var wg sync.WaitGroup
 
 	w.heartbeatResponder.Start()
+	w.node.Start()
 
 	utils.SpawnWithWG(&wg, func() {
 		w.inputExchange.StartConsuming(func(msg middleware.Message, ack, nack func()) {
@@ -110,6 +118,8 @@ func (w *OldArticlesAveragerWorker) handleSignals(done chan struct{}) {
 
 func (w *OldArticlesAveragerWorker) shutdown() {
 	w.heartbeatResponder.Stop()
+	// Antes de cerrar las conexiones: persiste y ackea lo pendiente.
+	w.node.Close()
 	if err := w.inputExchange.Close(); err != nil {
 		slog.Error("While closing input queue", "err", err)
 	}
@@ -119,88 +129,56 @@ func (w *OldArticlesAveragerWorker) shutdown() {
 }
 
 func (w *OldArticlesAveragerWorker) handleMessage(msg middleware.Message, ack, nack func()) {
-	switch msg.MsgCode {
-	case messages.OldArticleCountCode:
-		if err := w.handleWordCount(msg); err != nil {
-			slog.Error("While handling Old Article Word Count Batch message")
-			nack()
-			return
-		}
-	case messages.EOFCode:
-		if err := w.handleEOF(msg); err != nil {
-			slog.Error("While handling EOF message")
-			nack()
-			return
-		}
-	default:
-		slog.Debug("Received unexpected inner message code")
-		nack()
-		return
-	}
-	ack()
+	w.node.Handle(msg, ack, nack)
 }
 
-func (w *OldArticlesAveragerWorker) handleWordCount(msg middleware.Message) error {
-	wordCounts, err := messages.OldArticleWordCountBatchFromBytes([]byte(msg.Body))
-	if err != nil {
-		slog.Debug("While reading Old Article Word Count Batch message")
-		return err
-	}
-	for _, wc := range wordCounts.Items {
-		w.saveWordCount(msg.ClientID, *wc)
-	}
-	return nil
+func (w *OldArticlesAveragerWorker) validate(msg middleware.Message) ([]pipeline.Output, error) {
+	_, err := messages.OldArticleWordCountBatchFromBytes(msg.Body)
+	return nil, err
 }
 
-func (w *OldArticlesAveragerWorker) handleEOF(msg middleware.Message) error {
-	if _, exists := w.clientStates[msg.ClientID]; !exists {
-		w.clientStates[msg.ClientID] = &ClientState{}
-	}
-	state := w.clientStates[msg.ClientID]
-	state.totalReceivedEofs++
-	if state.totalReceivedEofs < w.yearSplitterAmount {
-		return nil
-	}
-
-	clientAverage := w.calculateAverage(msg.ClientID)
-
-	average := messages.OldAverage{Average: clientAverage}
-	averageMsg, err := middleware.NewMessage(msg.ClientID, messages.AverageCode, &average)
+// finish envía el promedio del cliente a todas las réplicas de above_average_filter.
+func (w *OldArticlesAveragerWorker) finish(clientID uint64, data pipeline.Replay) ([]pipeline.Output, error) {
+	average, err := calculateAverage(data)
 	if err != nil {
-		slog.Debug("While creating Old Average message", "err", err)
-		return err
+		return nil, err
 	}
-	for n := 0; n < w.aboveAverageFilterAmount; n++ {
-		if err := w.sendToAboveAverageFilter(*averageMsg, n); err != nil {
-			slog.Debug("While sending Old Average message", "err", err)
+	slog.Info("Sending old articles average", "client", clientID, "average", average)
+
+	var outputs []pipeline.Output
+	for _, target := range w.eofTargets(clientID) {
+		out, err := pipeline.NewOutput(target.Exchange, target.Key, messages.AverageCode, &messages.OldAverage{Average: average})
+		if err != nil {
+			return nil, err
+		}
+		outputs = append(outputs, out)
+	}
+	return outputs, nil
+}
+
+func calculateAverage(data pipeline.Replay) (float64, error) {
+	var totalWords, totalCount uint64
+	err := data(func(_ messages.InnerMsgCode, body []byte) error {
+		wordCounts, err := messages.OldArticleWordCountBatchFromBytes(body)
+		if err != nil {
 			return err
 		}
+		for _, wc := range wordCounts.Items {
+			totalWords += uint64(wc.WordCount)
+			totalCount++
+		}
+		return nil
+	})
+	if err != nil || totalCount == 0 {
+		return 0, err
 	}
-
-	delete(w.clientStates, msg.ClientID)
-	return nil
+	return float64(totalWords) / float64(totalCount), nil
 }
 
-func (w *OldArticlesAveragerWorker) saveWordCount(clientID uint64, wordCount messages.OldArticleWordCount) {
-	if _, exists := w.clientStates[clientID]; !exists {
-		w.clientStates[clientID] = &ClientState{}
+func (w *OldArticlesAveragerWorker) eofTargets(uint64) []pipeline.Target {
+	var targets []pipeline.Target
+	for n := 0; n < w.aboveAverageFilterAmount; n++ {
+		targets = append(targets, pipeline.Target{Exchange: w.outputExchange, Key: utils.GenerateRoutingKey(w.aboveAverageFilterPrefix, n)})
 	}
-	w.clientStates[clientID].totalWords += wordCount.WordCount
-	w.clientStates[clientID].totalCount++
-}
-
-func (w *OldArticlesAveragerWorker) calculateAverage(clientID uint64) float64 {
-	clientState, exists := w.clientStates[clientID]
-	if !exists || clientState.totalCount == 0 {
-		return 0
-	}
-	return float64(clientState.totalWords) / float64(clientState.totalCount)
-}
-
-func (w *OldArticlesAveragerWorker) sendToAboveAverageFilter(msg middleware.Message, targetNode int) error {
-	routingKey := utils.GenerateRoutingKey(w.aboveAverageFilterPrefix, targetNode)
-	if err := w.outputExchange.SendToKey(msg, routingKey); err != nil {
-		return err
-	}
-	return nil
+	return targets
 }
