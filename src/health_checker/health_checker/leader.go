@@ -69,9 +69,11 @@ func (r *LeaderRole) reviveDeadNodesLoop() {
 		case <-r.hc.done:
 			return
 		case nodeName := <-r.nodeDeadCh:
-			if err := r.raiseFallenNode(nodeName); err != nil {
-				slog.Error("While raising fallen node", "err", err)
-			}
+			utils.SpawnWithWG(&r.wg, func() {
+				if err := r.raiseFallenNode(nodeName); err != nil {
+					slog.Error("While raising fallen node", "err", err)
+				}
+			})
 		}
 	}
 }
