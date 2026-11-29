@@ -15,11 +15,17 @@ var (
 
 const ClientIDHeader = "client_id"
 const MsgCodeHeader = "mcode"
+const SenderHeader = "sender"
+const MsgIDHeader = "msg_id"
 
 type Message struct {
 	ClientID uint64
 	MsgCode  inner.InnerMsgCode
 	Body     []byte
+	// Sender identifica al nodo emisor (utils.NodeKey).
+	Sender uint16
+	// MsgID identifica al mensaje: un reenvío del mismo contenido conserva el ID.
+	MsgID uint64
 }
 
 func NewMessage(clientID uint64, mcode inner.InnerMsgCode, msg generic.SerializableMessage) (*Message, error) {

@@ -2,8 +2,6 @@ package middleware
 
 import (
 	"fmt"
-
-	amqp "github.com/rabbitmq/amqp091-go"
 )
 
 type exchangeMiddleware struct {
@@ -51,49 +49,14 @@ func (m *exchangeMiddleware) StartConsuming(callbackFunc func(msg Message, ack f
 }
 
 func (m *exchangeMiddleware) Send(msg Message) error {
-	m.sendMu.Lock()
-	defer m.sendMu.Unlock()
-
 	for _, key := range m.keys {
-		err := m.channel.Publish(
-			m.exchange,
-			key,
-			false,
-			false,
-			amqp.Publishing{
-				Headers: amqp.Table{
-					ClientIDHeader: int64(msg.ClientID),
-					MsgCodeHeader:  byte(msg.MsgCode),
-				},
-				ContentType: "text/plain",
-				Body:        []byte(msg.Body),
-			})
-		if err != nil {
-			return fmt.Errorf("%w: %w", ErrMessageMiddlewareMessage, err)
+		if err := m.publish(m.exchange, key, msg); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
 func (m *exchangeMiddleware) SendToKey(msg Message, routingKey string) error {
-	m.sendMu.Lock()
-	defer m.sendMu.Unlock()
-
-	err := m.channel.Publish(
-		m.exchange,
-		routingKey,
-		false,
-		false,
-		amqp.Publishing{
-			Headers: amqp.Table{
-				ClientIDHeader: int64(msg.ClientID),
-				MsgCodeHeader:  byte(msg.MsgCode),
-			},
-			ContentType: "text/plain",
-			Body:        []byte(msg.Body),
-		})
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrMessageMiddlewareMessage, err)
-	}
-	return nil
+	return m.publish(m.exchange, routingKey, msg)
 }

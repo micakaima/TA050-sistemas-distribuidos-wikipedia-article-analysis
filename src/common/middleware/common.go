@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"time"
@@ -12,6 +13,7 @@ import (
 
 const defaultPrefetchCount = 1
 const prefetchSize = 0
+const publishTimeout = 30 * time.Second
 
 type commonMiddleware struct {
 	connection  *amqp.Connection
@@ -63,6 +65,12 @@ func (m *commonMiddleware) consume(queueName string, callbackFunc func(msg Messa
 			MsgCode:  msgCode,
 			Body:     delivery.Body,
 		}
+		if val, ok := delivery.Headers[SenderHeader].(int32); ok {
+			msg.Sender = uint16(val)
+		}
+		if val, ok := delivery.Headers[MsgIDHeader].(int64); ok {
+			msg.MsgID = uint64(val)
+		}
 		deliveryTag := delivery.DeliveryTag
 		ack := func() {
 			m.ackMu.Lock()
@@ -77,6 +85,44 @@ func (m *commonMiddleware) consume(queueName string, callbackFunc func(msg Messa
 		callbackFunc(msg, ack, nack)
 	}
 
+	return nil
+}
+
+// publish envía msg y espera la confirmación del broker. Sin ella, una publicación que sigue
+// en buffers al morir el contenedor puede perderse aunque el input ya haya sido ackeado.
+func (m *commonMiddleware) publish(exchange, routingKey string, msg Message) error {
+	m.sendMu.Lock()
+	defer m.sendMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), publishTimeout)
+	defer cancel()
+
+	confirmation, err := m.channel.PublishWithDeferredConfirmWithContext(
+		ctx,
+		exchange,
+		routingKey,
+		false, // mandatory
+		false, // immediate
+		amqp.Publishing{
+			Headers: amqp.Table{
+				ClientIDHeader: int64(msg.ClientID),
+				MsgCodeHeader:  byte(msg.MsgCode),
+				SenderHeader:   int32(msg.Sender),
+				MsgIDHeader:    int64(msg.MsgID),
+			},
+			ContentType: "text/plain",
+			Body:        msg.Body,
+		})
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrMessageMiddlewareMessage, err)
+	}
+	acked, err := confirmation.WaitContext(ctx)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrMessageMiddlewareMessage, err)
+	}
+	if !acked {
+		return fmt.Errorf("%w: publish not confirmed by the broker", ErrMessageMiddlewareMessage)
+	}
 	return nil
 }
 

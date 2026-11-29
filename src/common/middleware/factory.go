@@ -19,6 +19,11 @@ func connect(settings ConnSettings) (*amqp.Connection, *amqp.Channel, error) {
 		return nil, nil, ErrMessageMiddlewareDisconnected
 	}
 
+	if err := channel.Confirm(false); err != nil {
+		_ = connection.Close()
+		return nil, nil, ErrMessageMiddlewareDisconnected
+	}
+
 	return connection, channel, nil
 }
 

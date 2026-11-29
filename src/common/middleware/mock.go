@@ -6,6 +6,7 @@ import "sync"
 type MockMiddleware struct {
 	mu           sync.Mutex
 	SentMessages []Message
+	SentKeys     []string
 	Consumer     func(msg Message, ack func(), nack func())
 	Closed       bool
 }
@@ -37,6 +38,7 @@ func (m *MockMiddleware) Send(msg Message) error {
 func (m *MockMiddleware) SendToKey(msg Message, routingKey string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.SentKeys = append(m.SentKeys, routingKey)
 	m.SentMessages = append(m.SentMessages, msg)
 	return nil
 }
