@@ -30,6 +30,7 @@ def persistence_env(config):
         f"STATE_DIR={config['state_dir']}",
         f"TOMBSTONE_TTL_SEC={config['tombstone_ttl_sec']}",
         f"DUPLICATE_SEND_PROB={config['duplicate_send_prob']}",
+        f"TRACE_MESSAGES={config['trace_messages']}",
     ]
 
 def add_persistence(docker_compose, config, monitored_types):

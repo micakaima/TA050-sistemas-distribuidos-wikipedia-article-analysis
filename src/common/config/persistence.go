@@ -26,6 +26,8 @@ type Persistence struct {
 	StateDir          string
 	TombstoneTTL      time.Duration
 	DuplicateSendProb float64
+	// TraceMessages registra MR/MP/MD/ME en nivel Info.
+	TraceMessages bool
 }
 
 // LoadPersistence lee la configuración del entorno, aplicando valores por defecto.
@@ -61,6 +63,13 @@ func LoadPersistence() (Persistence, error) {
 		}
 	}
 
+	trace := false
+	if value := os.Getenv("TRACE_MESSAGES"); value != "" {
+		if trace, err = strconv.ParseBool(value); err != nil {
+			return Persistence{}, fmt.Errorf("TRACE_MESSAGES must be a boolean: %w", err)
+		}
+	}
+
 	stateDir := os.Getenv("STATE_DIR")
 	if stateDir == "" {
 		stateDir = defaultStateDir
@@ -88,6 +97,7 @@ func LoadPersistence() (Persistence, error) {
 		StateDir:          stateDir,
 		TombstoneTTL:      time.Duration(ttlSec) * time.Second,
 		DuplicateSendProb: duplicateProb,
+		TraceMessages:     trace,
 	}, nil
 }
 

@@ -80,6 +80,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
   gateway_1:
     build:
       context: .
@@ -107,6 +108,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
   load_balancer:
     build:
       context: .
@@ -170,6 +172,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
     volumes:
     - ./data/state/column_filter_0:/app/state
   column_filter_1:
@@ -200,6 +203,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
     volumes:
     - ./data/state/column_filter_1:/app/state
   vocabulary_extractor_0:
@@ -236,6 +240,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
     volumes:
     - ./data/state/vocabulary_extractor_0:/app/state
   vocabulary_extractor_1:
@@ -272,6 +277,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
     volumes:
     - ./data/state/vocabulary_extractor_1:/app/state
   shared_words_aggregator_0:
@@ -299,6 +305,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
     volumes:
     - ./data/state/shared_words_aggregator_0:/app/state
   shared_words_aggregator_1:
@@ -326,6 +333,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
     volumes:
     - ./data/state/shared_words_aggregator_1:/app/state
   year_splitter_0:
@@ -358,6 +366,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
     volumes:
     - ./data/state/year_splitter_0:/app/state
   year_splitter_1:
@@ -390,6 +399,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
     volumes:
     - ./data/state/year_splitter_1:/app/state
   old_articles_averager_0:
@@ -417,6 +427,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
     volumes:
     - ./data/state/old_articles_averager_0:/app/state
   old_articles_averager_1:
@@ -444,6 +455,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
     volumes:
     - ./data/state/old_articles_averager_1:/app/state
   above_average_filter_0:
@@ -473,6 +485,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
     volumes:
     - ./data/state/above_average_filter_0:/app/state
   above_average_filter_1:
@@ -502,6 +515,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
     volumes:
     - ./data/state/above_average_filter_1:/app/state
   year_filter_0:
@@ -534,6 +548,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
     volumes:
     - ./data/state/year_filter_0:/app/state
   year_filter_1:
@@ -566,6 +581,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
     volumes:
     - ./data/state/year_filter_1:/app/state
   english_filter_0:
@@ -593,6 +609,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
     volumes:
     - ./data/state/english_filter_0:/app/state
   english_filter_1:
@@ -620,6 +637,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
     volumes:
     - ./data/state/english_filter_1:/app/state
   bio_filter_0:
@@ -647,6 +665,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
     volumes:
     - ./data/state/bio_filter_0:/app/state
   bio_filter_1:
@@ -674,6 +693,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
     volumes:
     - ./data/state/bio_filter_1:/app/state
   image_downloader_0:
@@ -709,6 +729,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
   image_downloader_1:
     build:
       context: .
@@ -742,6 +763,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
   partial_top_aggregator_0:
     build:
       context: .
@@ -767,6 +789,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
     volumes:
     - ./data/state/partial_top_aggregator_0:/app/state
   partial_top_aggregator_1:
@@ -794,6 +817,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
     volumes:
     - ./data/state/partial_top_aggregator_1:/app/state
   q1_aggregator_0:
@@ -824,6 +848,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
   q1_aggregator_1:
     build:
       context: .
@@ -852,6 +877,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
   q2_aggregator_0:
     build:
       context: .
@@ -880,6 +906,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
   q2_aggregator_1:
     build:
       context: .
@@ -908,6 +935,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
   q3_aggregator_0:
     build:
       context: .
@@ -936,6 +964,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
   q3_aggregator_1:
     build:
       context: .
@@ -964,6 +993,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
   q4_aggregator_0:
     build:
       context: .
@@ -992,6 +1022,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
   q4_aggregator_1:
     build:
       context: .
@@ -1020,6 +1051,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
   q5_aggregator_0:
     build:
       context: .
@@ -1048,6 +1080,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
   q5_aggregator_1:
     build:
       context: .
@@ -1076,6 +1109,7 @@ services:
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
+    - TRACE_MESSAGES=False
   health_checker_0:
     build:
       context: .

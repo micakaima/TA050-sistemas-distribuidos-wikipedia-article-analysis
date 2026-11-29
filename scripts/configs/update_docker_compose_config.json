@@ -59,7 +59,8 @@
         "state_dir": "/app/state",
         "host_state_dir": "./data/state",
         "tombstone_ttl_sec": 600,
-        "duplicate_send_prob": 0
+        "duplicate_send_prob": 0,
+        "trace_messages": false
     },
     "output_filename": "docker-compose.yaml"
 }
