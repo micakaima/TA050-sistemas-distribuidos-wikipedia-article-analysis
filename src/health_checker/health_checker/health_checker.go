@@ -20,7 +20,7 @@ const (
 	CONNECTION_ATTEMPTS_DELAY_MS = 1000
 	ELECTION_TIMEOUT             = 3 * time.Second
 	HEARTBEAT_INTERVAL           = 2 * time.Second
-	HEARTBEAT_TIMEOUT            = 800 * time.Millisecond
+	HEARTBEAT_TIMEOUT            = 1 * time.Second
 	MAX_MISSED_HEARTBEATS        = 3
 	COORDINATOR_TIMEOUT          = 5 * time.Second
 )
