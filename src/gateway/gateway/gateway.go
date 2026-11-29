@@ -168,7 +168,19 @@ func (gateway *Gateway) handleShutdown() {
 	}
 }
 
+// ingestState numera los mensajes que el gateway envía por un cliente. Vive en memoria:
+// el gateway no se cae (supuesto de la cátedra).
+type ingestState struct {
+	batchSeq  uint64
+	sentPerCF []uint64 // mensajes de datos enviados a cada column_filter
+}
+
+func (gateway *Gateway) nodeKey() uint16 {
+	return utils.NodeKey(utils.GatewayStage, gateway.id)
+}
+
 func (gateway *Gateway) handleClientRequest(client clientregistry.ClientState) {
+	ingest := &ingestState{sentPerCF: make([]uint64, gateway.columnFilterAmount)}
 loop:
 	for {
 		msgType, err := external.ReadMsgCode(client.Conn)
@@ -183,12 +195,12 @@ loop:
 
 		switch msgType {
 		case external.ArticlesBatch:
-			if err := gateway.handleArticlesBatch(client); err != nil {
+			if err := gateway.handleArticlesBatch(client, ingest); err != nil {
 				slog.Error("While handling Articles Batch", "err", err)
 				return
 			}
 		case external.EOF:
-			if err := gateway.handleEOF(client); err != nil {
+			if err := gateway.handleEOF(client, ingest); err != nil {
 				slog.Error("While handling EOF message", "err", err)
 				return
 			}
@@ -200,7 +212,7 @@ loop:
 	}
 }
 
-func (gateway *Gateway) handleArticlesBatch(client clientregistry.ClientState) error {
+func (gateway *Gateway) handleArticlesBatch(client clientregistry.ClientState, ingest *ingestState) error {
 	rawArticlesBatch, err := external.ReadArticlesBatch(client.Conn)
 	if err != nil {
 		slog.Debug("While reading Articles Batch", "err", err)
@@ -225,12 +237,16 @@ func (gateway *Gateway) handleArticlesBatch(client clientregistry.ClientState) e
 			slog.Debug("While creating Raw Articles Batch message", "err", err)
 			return err
 		}
+		batchMessage.Sender = gateway.nodeKey()
+		batchMessage.MsgID = utils.DeriveMsgID(uint64(batchMessage.Sender), client.ClientID, ingest.batchSeq, uint64(node))
 		routingKey := utils.GenerateRoutingKey(gateway.columnFilterPrefix, node)
 		if err := gateway.columnFilterExchange.SendToKey(*batchMessage, routingKey); err != nil {
 			slog.Debug("While sending Raw Articles Batch message", "err", err)
 			return err
 		}
+		ingest.sentPerCF[node]++
 	}
+	ingest.batchSeq++
 
 	if err := external.WriteAck(client.Conn); err != nil {
 		slog.Debug("While writing Ack message", "err", err)
@@ -239,16 +255,17 @@ func (gateway *Gateway) handleArticlesBatch(client clientregistry.ClientState) e
 	return nil
 }
 
-func (gateway *Gateway) handleEOF(client clientregistry.ClientState) error {
+func (gateway *Gateway) handleEOF(client clientregistry.ClientState, ingest *ingestState) error {
 	slog.Info("Received END_OF_RECORDS message")
 
-	eof := messages.EofMsg{}
-	eofMessage, err := middleware.NewMessage(client.ClientID, messages.EOFCode, &eof)
-	if err != nil {
-		slog.Debug("While creating EOF message", "err", err)
-		return err
-	}
 	for n := 0; n < gateway.columnFilterAmount; n++ {
+		eof := messages.EofMsg{DataCount: ingest.sentPerCF[n]}
+		eofMessage, err := middleware.NewMessage(client.ClientID, messages.EOFCode, &eof)
+		if err != nil {
+			slog.Debug("While creating EOF message", "err", err)
+			return err
+		}
+		eofMessage.Sender = gateway.nodeKey()
 		routingKey := utils.GenerateRoutingKey(gateway.columnFilterPrefix, n)
 		if err := gateway.columnFilterExchange.SendToKey(*eofMessage, routingKey); err != nil {
 			slog.Debug("While sending EOF message", "err", err)
@@ -275,7 +292,8 @@ func (gateway *Gateway) handleClientResponse(msg middleware.Message, ack func(),
 	case messages.ResultCode:
 		gateway.handleQueryResult(msg, clientState, ack, nack)
 	case messages.EOFCode:
-		gateway.handleResultEOF(msg, clientState, ack, nack)
+		// El cierre del cliente depende de las queries distintas entregadas, no de contar EOFs.
+		ack()
 	default:
 		slog.Debug("Received unexpected inner message code")
 		nack()
@@ -289,33 +307,38 @@ func (gateway *Gateway) handleQueryResult(msg middleware.Message, clientState cl
 		nack()
 		return
 	}
+	// Un aggregator recuperado tras una caída puede repetir su resultado.
+	if gateway.registry.WasDelivered(msg.ClientID, queryResult.QueryCode) {
+		slog.Debug("MD", "client", msg.ClientID, "query", queryResult.QueryCode)
+		ack()
+		return
+	}
 	if err := external.WriteQueryResult(clientState.Conn, *queryResult); err != nil {
 		slog.Debug("While writing QueryResult message", "err", err)
 		nack()
 		return
 	}
 	slog.Info("[GATEWAY] Delivering query result to client", "client", msg.ClientID, "query", queryResult.QueryCode)
+	delivered := gateway.registry.MarkDelivered(msg.ClientID, queryResult.QueryCode)
+	if delivered >= gateway.expectedQueries {
+		gateway.finishClient(clientState)
+	}
 	ack()
 }
 
-func (gateway *Gateway) handleResultEOF(msg middleware.Message, clientState clientregistry.ClientState, ack func(), nack func()) {
-	eofs := gateway.registry.AddEOF(msg.ClientID)
-	slog.Debug("Received EOF message, waiting for more results", "eofs", eofs, "expected", gateway.expectedQueries)
-	if eofs >= gateway.expectedQueries {
-		if err := external.WriteEOF(clientState.Conn); err != nil {
-			slog.Debug("While writing EOF message", "err", err)
-			return
-		}
-		msgType, err := external.ReadMsgCode(clientState.Conn)
-		if err != nil {
-			slog.Debug("While reading message type", "err", err)
-			return
-		}
-		if msgType != external.Ack {
-			slog.Debug("Unexpected message type", "err", err)
-			return
-		}
-		gateway.registry.Remove(msg.ClientID)
+// finishClient avisa al cliente que no habrá más resultados y espera su confirmación.
+func (gateway *Gateway) finishClient(clientState clientregistry.ClientState) {
+	defer gateway.registry.Remove(clientState.ClientID)
+	if err := external.WriteEOF(clientState.Conn); err != nil {
+		slog.Debug("While writing EOF message", "err", err)
+		return
 	}
-	ack()
+	msgType, err := external.ReadMsgCode(clientState.Conn)
+	if err != nil {
+		slog.Debug("While reading message type", "err", err)
+		return
+	}
+	if msgType != external.Ack {
+		slog.Debug("Unexpected message type")
+	}
 }

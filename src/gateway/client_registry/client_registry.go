@@ -4,13 +4,15 @@ import (
 	"net"
 	"sync"
 
+	qresults "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/querys_results"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 )
 
 type ClientState struct {
-	Conn         net.Conn
-	ClientID     uint64
-	EOFsReceived int
+	Conn     net.Conn
+	ClientID uint64
+	// delivered son las queries ya enviadas al cliente.
+	delivered map[qresults.QueryResultCode]bool
 }
 
 type ClientRegistry struct {
@@ -21,8 +23,9 @@ type ClientRegistry struct {
 func NewClientState(conn net.Conn, gatewayID uint16) ClientState {
 	clientId := utils.GenerateClientId(gatewayID)
 	return ClientState{
-		Conn:     conn,
-		ClientID: clientId,
+		Conn:      conn,
+		ClientID:  clientId,
+		delivered: map[qresults.QueryResultCode]bool{},
 	}
 }
 
@@ -58,13 +61,21 @@ func (registry *ClientRegistry) WithLock(action func(map[uint64]ClientState)) {
 	action(registry.clients)
 }
 
-func (registry *ClientRegistry) AddEOF(id uint64) int {
+// WasDelivered indica si el cliente ya recibió el resultado de la query.
+func (registry *ClientRegistry) WasDelivered(id uint64, query qresults.QueryResultCode) bool {
 	registry.mutex.Lock()
 	defer registry.mutex.Unlock()
-	if client, ok := registry.clients[id]; ok {
-		client.EOFsReceived++
-		registry.clients[id] = client
-		return client.EOFsReceived
+	return registry.clients[id].delivered[query]
+}
+
+// MarkDelivered registra la entrega y devuelve cuántas queries distintas recibió el cliente.
+func (registry *ClientRegistry) MarkDelivered(id uint64, query qresults.QueryResultCode) int {
+	registry.mutex.Lock()
+	defer registry.mutex.Unlock()
+	client, ok := registry.clients[id]
+	if !ok {
+		return 0
 	}
-	return 0
+	client.delivered[query] = true
+	return len(client.delivered)
 }
