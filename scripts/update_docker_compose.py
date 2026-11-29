@@ -54,15 +54,20 @@ def _adjust_node(node, base):
 
 
 def persistence_env(config):
-    return [
-        f"PREFETCH_COUNT={config['prefetch_count']}",
-        f"COMMIT_BATCH_SIZE={config['commit_batch_size']}",
-        f"COMMIT_INTERVAL_MS={config['commit_interval_ms']}",
-        f"FSYNC_ENABLED={config['fsync_enabled']}",
+    """Variables de persistencia. Las ajustables aceptan un override desde el entorno del host,
+    p. ej. `PREFETCH_COUNT=50 COMMIT_BATCH_SIZE=50 docker compose up`, sin regenerar el compose."""
+    tunables = [
+        "prefetch_count",
+        "commit_batch_size",
+        "commit_interval_ms",
+        "fsync_enabled",
+        "duplicate_send_prob",
+        "trace_messages",
+    ]
+    env = [f"{key.upper()}=${{{key.upper()}:-{config[key]}}}" for key in tunables]
+    return env + [
         f"STATE_DIR={config['state_dir']}",
         f"TOMBSTONE_TTL_SEC={config['tombstone_ttl_sec']}",
-        f"DUPLICATE_SEND_PROB={config['duplicate_send_prob']}",
-        f"TRACE_MESSAGES={config['trace_messages']}",
     ]
 
 def add_persistence(docker_compose, config, monitored_types):

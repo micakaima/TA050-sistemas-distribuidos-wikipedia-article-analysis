@@ -41,7 +41,7 @@ type BioFilterWorker struct {
 }
 
 func New(config Config) (*BioFilterWorker, error) {
-	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch}
+	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch, DuplicateProb: config.Persistence.DuplicateSendProb}
 
 	inputExchangeRoutingKey := []string{utils.GenerateRoutingKey(config.BioFilterPrefix, config.Id)}
 	inputExchange, err := middleware.CreateExchangeMiddleware(config.BioFilterPrefix, inputExchangeRoutingKey, connSettings)

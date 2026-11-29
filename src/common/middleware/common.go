@@ -3,6 +3,8 @@ package middleware
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"math/rand/v2"
 	"sync"
 	"time"
 
@@ -16,11 +18,12 @@ const prefetchSize = 0
 const publishTimeout = 30 * time.Second
 
 type commonMiddleware struct {
-	connection  *amqp.Connection
-	channel     *amqp.Channel
-	consumerTag string
-	prefetch    int
-	sendMu      sync.Mutex
+	connection    *amqp.Connection
+	channel       *amqp.Channel
+	consumerTag   string
+	prefetch      int
+	duplicateProb float64
+	sendMu        sync.Mutex
 	// ackMu serializa ack/nack, que pueden llamarse desde otra goroutine que la del consumo.
 	ackMu sync.Mutex
 }
@@ -91,6 +94,18 @@ func (m *commonMiddleware) consume(queueName string, callbackFunc func(msg Messa
 // publish envía msg y espera la confirmación del broker. Sin ella, una publicación que sigue
 // en buffers al morir el contenedor puede perderse aunque el input ya haya sido ackeado.
 func (m *commonMiddleware) publish(exchange, routingKey string, msg Message) error {
+	if err := m.publishOnce(exchange, routingKey, msg); err != nil {
+		return err
+	}
+	// Escenario de demo "duplicación de mensajes": misma identidad, mismo contenido.
+	if m.duplicateProb > 0 && rand.Float64() < m.duplicateProb {
+		slog.Debug("ME dup", "client", msg.ClientID, "sender", msg.Sender, "msg_id", msg.MsgID)
+		return m.publishOnce(exchange, routingKey, msg)
+	}
+	return nil
+}
+
+func (m *commonMiddleware) publishOnce(exchange, routingKey string, msg Message) error {
 	m.sendMu.Lock()
 	defer m.sendMu.Unlock()
 

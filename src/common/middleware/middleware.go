@@ -48,6 +48,8 @@ type ConnSettings struct {
 	Port     int
 	// Prefetch es la cantidad de mensajes sin ack que el broker entrega a cada consumidor (<= 0: 1).
 	Prefetch int
+	// DuplicateProb publica dos veces cada mensaje con esta probabilidad (solo para pruebas).
+	DuplicateProb float64
 }
 
 type Middleware interface {

@@ -43,7 +43,7 @@ type PartialTopAggregatorWorker struct {
 }
 
 func New(config PartialTopAggregatorConfig) (*PartialTopAggregatorWorker, error) {
-	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch}
+	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch, DuplicateProb: config.Persistence.DuplicateSendProb}
 
 	inputExchangeRoutingKey := []string{utils.GenerateRoutingKey(config.PartialTopAggregatorPrefix, config.Id)}
 	inputExchange, err := middleware.CreateExchangeMiddleware(config.PartialTopAggregatorPrefix, inputExchangeRoutingKey, connSettings)

@@ -49,7 +49,7 @@ type YearSplitterWorker struct {
 }
 
 func New(config YearSplitterConfig) (*YearSplitterWorker, error) {
-	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch}
+	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch, DuplicateProb: config.Persistence.DuplicateSendProb}
 
 	inputExchangeRoutingKey := []string{utils.GenerateRoutingKey(config.YearSplitterPrefix, config.Id)}
 	inputExchange, err := middleware.CreateExchangeMiddleware(config.YearSplitterPrefix, inputExchangeRoutingKey, connSettings)

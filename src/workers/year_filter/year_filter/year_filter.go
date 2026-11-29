@@ -48,7 +48,7 @@ type YearFilterWorker struct {
 }
 
 func New(config Config) (*YearFilterWorker, error) {
-	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch}
+	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch, DuplicateProb: config.Persistence.DuplicateSendProb}
 
 	inputExchangeRoutingKey := []string{utils.GenerateRoutingKey(config.YearFilterPrefix, config.Id)}
 	inputExchange, err := middleware.CreateExchangeMiddleware(config.YearFilterPrefix, inputExchangeRoutingKey, connSettings)

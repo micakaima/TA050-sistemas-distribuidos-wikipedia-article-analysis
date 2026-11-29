@@ -48,7 +48,7 @@ func CreateQueueMiddleware(queueName string, connectionSettings ConnSettings) (M
 	}
 
 	return &queueMiddleware{
-		commonMiddleware: commonMiddleware{connection: connection, channel: channel, prefetch: connectionSettings.Prefetch},
+		commonMiddleware: commonMiddleware{connection: connection, channel: channel, prefetch: connectionSettings.Prefetch, duplicateProb: connectionSettings.DuplicateProb},
 		queueName:        queueName,
 	}, nil
 }
@@ -75,7 +75,7 @@ func CreateExchangeMiddleware(exchange string, keys []string, connectionSettings
 	}
 
 	return &exchangeMiddleware{
-		commonMiddleware: commonMiddleware{connection: connection, channel: channel, prefetch: connectionSettings.Prefetch},
+		commonMiddleware: commonMiddleware{connection: connection, channel: channel, prefetch: connectionSettings.Prefetch, duplicateProb: connectionSettings.DuplicateProb},
 		exchange:         exchange,
 		keys:             keys,
 	}, nil

@@ -46,7 +46,7 @@ type Aggregator[T generic.SerializableMessage] struct {
 }
 
 func New[T generic.SerializableMessage](config Config[T]) (*Aggregator[T], error) {
-	settings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch}
+	settings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch, DuplicateProb: config.Persistence.DuplicateSendProb}
 
 	inputRoutingKey := []string{utils.GenerateRoutingKey(config.InputExchangePrefix, config.Id)}
 	inputExchange, err := middleware.CreateExchangeMiddleware(config.InputExchangePrefix, inputRoutingKey, settings)

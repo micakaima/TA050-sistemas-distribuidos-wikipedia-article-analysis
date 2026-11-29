@@ -41,7 +41,7 @@ type SharedWordsAggregatorWorker struct {
 }
 
 func New(config SharedWordsAggregatorConfig) (*SharedWordsAggregatorWorker, error) {
-	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch}
+	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch, DuplicateProb: config.Persistence.DuplicateSendProb}
 
 	inputExchangeRoutingKey := []string{utils.GenerateRoutingKey(config.SharedWordsAggregatorPrefix, config.Id)}
 	inputExchange, err := middleware.CreateExchangeMiddleware(config.SharedWordsAggregatorPrefix, inputExchangeRoutingKey, connSettings)

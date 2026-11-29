@@ -65,6 +65,13 @@ benchmark:
 	fi
 .PHONY: benchmark
 
+DUPLICATE_SEND_PROB_TEST ?= 0.2
+
+# Escenario de duplicación de mensajes: corre el benchmark y compara contra el oráculo.
+duplicate-test:
+	DUPLICATE_SEND_PROB=$(DUPLICATE_SEND_PROB_TEST) $(MAKE) benchmark
+.PHONY: duplicate-test
+
 prepare-expected:
 	@if [ -n "$(VOLUME)" ]; then \
 		python3 scripts/benchmark_runner.py --volume $(VOLUME) --clients $(CLIENTS) --oracle generate --input-mode $(INPUT_MODE) --compose-file $(COMPOSE_FILE) $(EXTRA_ARGS) --skip-docker; \
