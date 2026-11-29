@@ -250,7 +250,7 @@ func deserializeValueFromBytes(data []byte, offset *int) (any, error) {
 	case TypeInt64:
 		return ReadInt64FromBytes(data, offset)
 	case TypeUint64:
-		return ReadUint32FromBytes(data, offset)
+		return ReadUint64FromBytes(data, offset)
 	case TypeFloat64:
 		return ReadFloat64FromBytes(data, offset)
 	case TypeBool:
