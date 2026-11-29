@@ -830,15 +830,11 @@ services:
     depends_on:
     - gateway_0
     - gateway_1
-    volumes:
-    - ./data/storage/q1_0:/app/storage
-    - ./data/state/q1_aggregator_0:/app/state
     environment:
     - ID=0
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
     - INPUT_EXCHANGE_PREFIX=q1_results
-    - STORAGE_DIR=/app/storage
     - GATEWAY_PREFIX=gateway
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
@@ -851,6 +847,8 @@ services:
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
     - TRACE_MESSAGES=False
+    volumes:
+    - ./data/state/q1_aggregator_0:/app/state
   q1_aggregator_1:
     build:
       context: .
@@ -859,15 +857,11 @@ services:
     depends_on:
     - gateway_0
     - gateway_1
-    volumes:
-    - ./data/storage/q1_1:/app/storage
-    - ./data/state/q1_aggregator_1:/app/state
     environment:
     - ID=1
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
     - INPUT_EXCHANGE_PREFIX=q1_results
-    - STORAGE_DIR=/app/storage
     - GATEWAY_PREFIX=gateway
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
@@ -880,6 +874,8 @@ services:
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
     - TRACE_MESSAGES=False
+    volumes:
+    - ./data/state/q1_aggregator_1:/app/state
   q2_aggregator_0:
     build:
       context: .
@@ -888,15 +884,11 @@ services:
     depends_on:
     - gateway_0
     - gateway_1
-    volumes:
-    - ./data/storage/q2_0:/app/storage
-    - ./data/state/q2_aggregator_0:/app/state
     environment:
     - ID=0
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
     - INPUT_EXCHANGE_PREFIX=q2_results
-    - STORAGE_DIR=/app/storage
     - GATEWAY_PREFIX=gateway
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
@@ -909,6 +901,8 @@ services:
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
     - TRACE_MESSAGES=False
+    volumes:
+    - ./data/state/q2_aggregator_0:/app/state
   q2_aggregator_1:
     build:
       context: .
@@ -917,15 +911,11 @@ services:
     depends_on:
     - gateway_0
     - gateway_1
-    volumes:
-    - ./data/storage/q2_1:/app/storage
-    - ./data/state/q2_aggregator_1:/app/state
     environment:
     - ID=1
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
     - INPUT_EXCHANGE_PREFIX=q2_results
-    - STORAGE_DIR=/app/storage
     - GATEWAY_PREFIX=gateway
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
@@ -938,6 +928,8 @@ services:
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
     - TRACE_MESSAGES=False
+    volumes:
+    - ./data/state/q2_aggregator_1:/app/state
   q3_aggregator_0:
     build:
       context: .
@@ -946,15 +938,11 @@ services:
     depends_on:
     - gateway_0
     - gateway_1
-    volumes:
-    - ./data/storage/q3_0:/app/storage
-    - ./data/state/q3_aggregator_0:/app/state
     environment:
     - ID=0
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
     - INPUT_EXCHANGE_PREFIX=q3_results
-    - STORAGE_DIR=/app/storage
     - GATEWAY_PREFIX=gateway
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
@@ -967,6 +955,8 @@ services:
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
     - TRACE_MESSAGES=False
+    volumes:
+    - ./data/state/q3_aggregator_0:/app/state
   q3_aggregator_1:
     build:
       context: .
@@ -975,15 +965,11 @@ services:
     depends_on:
     - gateway_0
     - gateway_1
-    volumes:
-    - ./data/storage/q3_1:/app/storage
-    - ./data/state/q3_aggregator_1:/app/state
     environment:
     - ID=1
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
     - INPUT_EXCHANGE_PREFIX=q3_results
-    - STORAGE_DIR=/app/storage
     - GATEWAY_PREFIX=gateway
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
@@ -996,6 +982,8 @@ services:
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
     - TRACE_MESSAGES=False
+    volumes:
+    - ./data/state/q3_aggregator_1:/app/state
   q4_aggregator_0:
     build:
       context: .
@@ -1004,15 +992,11 @@ services:
     depends_on:
     - gateway_0
     - gateway_1
-    volumes:
-    - ./data/storage/q4_0:/app/storage
-    - ./data/state/q4_aggregator_0:/app/state
     environment:
     - ID=0
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
     - INPUT_EXCHANGE_PREFIX=q4_results
-    - STORAGE_DIR=/app/storage
     - GATEWAY_PREFIX=gateway
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
@@ -1025,6 +1009,8 @@ services:
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
     - TRACE_MESSAGES=False
+    volumes:
+    - ./data/state/q4_aggregator_0:/app/state
   q4_aggregator_1:
     build:
       context: .
@@ -1033,15 +1019,11 @@ services:
     depends_on:
     - gateway_0
     - gateway_1
-    volumes:
-    - ./data/storage/q4_1:/app/storage
-    - ./data/state/q4_aggregator_1:/app/state
     environment:
     - ID=1
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
     - INPUT_EXCHANGE_PREFIX=q4_results
-    - STORAGE_DIR=/app/storage
     - GATEWAY_PREFIX=gateway
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
@@ -1054,6 +1036,8 @@ services:
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
     - TRACE_MESSAGES=False
+    volumes:
+    - ./data/state/q4_aggregator_1:/app/state
   q5_aggregator_0:
     build:
       context: .
@@ -1062,15 +1046,11 @@ services:
     depends_on:
     - gateway_0
     - gateway_1
-    volumes:
-    - ./data/storage/q5_0:/app/storage
-    - ./data/state/q5_aggregator_0:/app/state
     environment:
     - ID=0
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
     - INPUT_EXCHANGE_PREFIX=q5_results
-    - STORAGE_DIR=/app/storage
     - GATEWAY_PREFIX=gateway
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
@@ -1083,6 +1063,8 @@ services:
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
     - TRACE_MESSAGES=False
+    volumes:
+    - ./data/state/q5_aggregator_0:/app/state
   q5_aggregator_1:
     build:
       context: .
@@ -1091,15 +1073,11 @@ services:
     depends_on:
     - gateway_0
     - gateway_1
-    volumes:
-    - ./data/storage/q5_1:/app/storage
-    - ./data/state/q5_aggregator_1:/app/state
     environment:
     - ID=1
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
     - INPUT_EXCHANGE_PREFIX=q5_results
-    - STORAGE_DIR=/app/storage
     - GATEWAY_PREFIX=gateway
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=True
@@ -1112,6 +1090,8 @@ services:
     - TOMBSTONE_TTL_SEC=600
     - DUPLICATE_SEND_PROB=0
     - TRACE_MESSAGES=False
+    volumes:
+    - ./data/state/q5_aggregator_1:/app/state
   health_checker_0:
     build:
       context: .

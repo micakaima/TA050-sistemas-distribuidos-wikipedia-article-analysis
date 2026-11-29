@@ -1,3 +1,4 @@
+// Package aggregator implementa el sumidero genérico de resultados de una query.
 package aggregator
 
 import (
@@ -6,12 +7,12 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
-	"time"
 
 	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	generic "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/generic"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
+	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/pipeline"
 	qresults "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/querys_results"
 	utils "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 	hc "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/health_checker/health_checker"
@@ -22,11 +23,11 @@ type Config[T generic.SerializableMessage] struct {
 	MomHost             string
 	MomPort             int
 	InputExchangePrefix string
-	StorageDir          string
-	StorageName         string
 	QueryCode           qresults.QueryResultCode
 	ExpectedMsgCode     messages.InnerMsgCode
-	ExpectedEOFs        int
+	ExpectedEOFs        int // réplicas del productor de la query
+	Stage               utils.StageCode
+	UpstreamStage       utils.StageCode
 	Handler             qresults.QueryResultHandler[T]
 	GatewayPrefix       string
 	HeartbeatPort       string
@@ -35,19 +36,12 @@ type Config[T generic.SerializableMessage] struct {
 }
 
 type Aggregator[T generic.SerializableMessage] struct {
-	id              int
-	inputExchange   middleware.Middleware
-	outputExchange  middleware.ExchangeMiddleware
-	storage         *Storage
-	queryCode       qresults.QueryResultCode
-	expectedMsgCode messages.InnerMsgCode
-	expectedEOFs    int
-	handler         qresults.QueryResultHandler[T]
-	gatewayPrefix   string
-
-	mu                 sync.Mutex
-	eofsReceived       map[uint64]int
-	clientDone         map[uint64]bool
+	inputExchange      middleware.Middleware
+	outputExchange     middleware.ExchangeMiddleware
+	queryCode          qresults.QueryResultCode
+	handler            qresults.QueryResultHandler[T]
+	gatewayPrefix      string
+	node               *pipeline.Node
 	heartbeatResponder *hc.HeartbeatResponder
 }
 
@@ -73,25 +67,31 @@ func New[T generic.SerializableMessage](config Config[T]) (*Aggregator[T], error
 		return nil, err
 	}
 
-	expectedEOFs := config.ExpectedEOFs
-	if expectedEOFs <= 0 {
-		expectedEOFs = 1
-	}
-
-	return &Aggregator[T]{
-		id:                 config.Id,
+	aggregator := &Aggregator[T]{
 		inputExchange:      inputExchange,
 		outputExchange:     outputExchange,
-		storage:            NewStorage(config.StorageName, config.StorageDir),
 		queryCode:          config.QueryCode,
-		expectedMsgCode:    config.ExpectedMsgCode,
-		expectedEOFs:       expectedEOFs,
 		handler:            config.Handler,
 		gatewayPrefix:      config.GatewayPrefix,
-		eofsReceived:       make(map[uint64]int),
-		clientDone:         make(map[uint64]bool),
 		heartbeatResponder: heartbeatResponder,
-	}, nil
+	}
+	expectedEOFs := max(config.ExpectedEOFs, 1)
+	aggregator.node, err = pipeline.New(pipeline.Config{
+		Self:        utils.NodeKey(config.Stage, config.Id),
+		Persistence: config.Persistence,
+		Senders:     func(uint64) []uint16 { return utils.NodeKeys(config.UpstreamStage, expectedEOFs) },
+		Accepts:     []messages.InnerMsgCode{config.ExpectedMsgCode},
+		Process:     aggregator.validate,
+		Retain:      true,
+		Finish:      aggregator.finish,
+		EOFTargets:  aggregator.eofTargets,
+	})
+	if err != nil {
+		inputExchange.Close()
+		outputExchange.Close()
+		return nil, err
+	}
+	return aggregator, nil
 }
 
 func (w *Aggregator[T]) Run() {
@@ -99,6 +99,7 @@ func (w *Aggregator[T]) Run() {
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
 
 	w.heartbeatResponder.Start()
+	w.node.Start()
 
 	var waitGroup sync.WaitGroup
 	utils.SpawnWithWG(&waitGroup, func() {
@@ -117,6 +118,8 @@ func (w *Aggregator[T]) Run() {
 
 func (w *Aggregator[T]) shutdown() {
 	w.heartbeatResponder.Stop()
+	// Antes de cerrar las conexiones: persiste y ackea lo pendiente.
+	w.node.Close()
 	if err := w.inputExchange.Close(); err != nil {
 		slog.Error("While closing input exchange", "err", err)
 	}
@@ -126,133 +129,44 @@ func (w *Aggregator[T]) shutdown() {
 }
 
 func (w *Aggregator[T]) handleMessage(msg middleware.Message, ack, nack func()) {
-	if msg.MsgCode == messages.EOFCode {
-		shouldFinish := utils.WithLockAndReturn(&w.mu, func() bool {
-			w.eofsReceived[msg.ClientID]++
-			slog.Debug("Aggregator received EOF", "client", msg.ClientID, "eofs", w.eofsReceived[msg.ClientID], "expected", w.expectedEOFs)
-			return w.eofsReceived[msg.ClientID] >= w.expectedEOFs
-		})
-		if shouldFinish {
-			if err := w.finish(msg.ClientID); err != nil {
-				slog.Error("While finishing", "err", err)
-				utils.WithLock(&w.mu, func() {
-					w.eofsReceived[msg.ClientID]--
-				})
-				time.Sleep(1 * time.Second)
-				nack()
-				return
-			}
-		}
-		ack()
-		return
-	}
-	if msg.MsgCode != w.expectedMsgCode {
-		nack()
-		return
-	}
-
-	result, err := w.handler.DeserializeQueryResult([]byte(msg.Body))
-	if err != nil {
-		slog.Error("While parsing results", "err", err)
-		nack()
-		return
-	}
-	batchBytes, err := result.ToBytes()
-	if err != nil {
-		slog.Error("While serializing results", "err", err)
-		nack()
-		return
-	}
-	if err := w.storage.Write(msg.ClientID, batchBytes); err != nil {
-		slog.Error("While storing results", "err", err)
-		nack()
-		return
-	}
-	ack()
+	w.node.Handle(msg, ack, nack)
 }
 
-func (w *Aggregator[T]) finish(clientID uint64) error {
-	alreadyDone := utils.WithLockAndReturn(&w.mu, func() bool {
-		if w.clientDone[clientID] {
-			return true
-		}
-		w.clientDone[clientID] = true
-		return false
-	})
-	if alreadyDone {
-		return nil
-	}
+func (w *Aggregator[T]) validate(msg middleware.Message) ([]pipeline.Output, error) {
+	_, err := w.handler.DeserializeArticleBatch(msg.Body)
+	return nil, err
+}
 
-	batchBytes, err := w.storage.Read(clientID)
-	if err != nil {
-		utils.WithLock(&w.mu, func() {
-			delete(w.clientDone, clientID)
-		})
-		return err
-	}
+// finish reúne desde disco los resultados parciales del cliente y publica el resultado
+// único de la query.
+func (w *Aggregator[T]) finish(clientID uint64, data pipeline.Replay) ([]pipeline.Output, error) {
 	resultBatch := w.handler.NewEmptyBatch(0)
-	for _, b := range batchBytes {
-		result, err := w.handler.DeserializeArticleBatch(b)
+	err := data(func(_ messages.InnerMsgCode, body []byte) error {
+		partial, err := w.handler.DeserializeArticleBatch(body)
 		if err != nil {
-			utils.WithLock(&w.mu, func() {
-				delete(w.clientDone, clientID)
-			})
 			return err
 		}
-		resultBatch.Merge(*result)
-	}
-	finalResult := w.handler.BuildQueryResult(resultBatch)
-
-	if err := w.publishQueryResult(clientID, finalResult); err != nil {
-		utils.WithLock(&w.mu, func() {
-			delete(w.clientDone, clientID)
-		})
-		return err
-	}
-
-	w.sendEOF(clientID)
-
-	utils.WithLock(&w.mu, func() {
-		delete(w.clientDone, clientID)
-		delete(w.eofsReceived, clientID)
+		resultBatch.Merge(*partial)
+		return nil
 	})
-	return nil
-}
-func (w *Aggregator[T]) publishQueryResult(clientID uint64, result *qresults.QueryResult) error {
-	resultBytes, err := result.ToBytes()
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	message := middleware.Message{
-		ClientID: clientID,
-		MsgCode:  messages.ResultCode,
-		Body:     resultBytes,
-	}
-	if err := w.sendToGateway(clientID, message); err != nil {
-		return err
-	}
-	slog.Info("[AGGREGATOR] Query resolved and published to gateway", "query", w.queryCode, "client", clientID)
-	return nil
-}
-
-func (w *Aggregator[T]) sendEOF(clientID uint64) {
-	eof := messages.EofMsg{}
-	eofMessage, err := middleware.NewMessage(clientID, messages.EOFCode, &eof)
+	target := w.gatewayTarget(clientID)
+	out, err := pipeline.NewOutput(target.Exchange, target.Key, messages.ResultCode, w.handler.BuildQueryResult(resultBatch))
 	if err != nil {
-		slog.Error("While creating EOF message", "err", err)
-		return
+		return nil, err
 	}
-	if err := w.sendToGateway(clientID, *eofMessage); err != nil {
-		slog.Error("While sending EOF message", "err", err)
-	}
+	slog.Info("[AGGREGATOR] Query resolved", "query", w.queryCode, "client", clientID)
+	return []pipeline.Output{out}, nil
 }
 
-func (w *Aggregator[T]) sendToGateway(clientID uint64, message middleware.Message) error {
+func (w *Aggregator[T]) gatewayTarget(clientID uint64) pipeline.Target {
 	targetNode := utils.ExtractGatewayId(clientID)
-	routingKey := utils.GenerateRoutingKey(w.gatewayPrefix, int(targetNode))
-	if err := w.outputExchange.SendToKey(message, routingKey); err != nil {
-		return err
-	}
-	return nil
+	return pipeline.Target{Exchange: w.outputExchange, Key: utils.GenerateRoutingKey(w.gatewayPrefix, int(targetNode))}
+}
+
+func (w *Aggregator[T]) eofTargets(clientID uint64) []pipeline.Target {
+	return []pipeline.Target{w.gatewayTarget(clientID)}
 }

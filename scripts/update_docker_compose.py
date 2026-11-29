@@ -349,7 +349,6 @@ def generate_result_aggregators(docker_compose, config):
                 "MOM_HOST=rabbitmq",
                 "MOM_PORT=5672",
                 f"INPUT_EXCHANGE_PREFIX={input_exchange_prefix}",
-                "STORAGE_DIR=/app/storage",
                 "GATEWAY_PREFIX=gateway",
                 f"HEART_BEAT_PORT={config["heartbeat_port"]}",
                 f"SHOW_HEARTBEAT_LOGS={config["show_heartbeat_logs"]}",
@@ -372,9 +371,6 @@ def generate_result_aggregators(docker_compose, config):
                 },
                 "container_name": container_name,
                 "depends_on": depends_list,
-                "volumes": [
-                    f"./data/storage/q{i}_{j}:/app/storage",
-                ],
                 "environment": environment_vars
             }
 

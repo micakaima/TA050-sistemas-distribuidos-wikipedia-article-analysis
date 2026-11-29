@@ -6,6 +6,8 @@ import (
 	"os"
 	"strconv"
 
+	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
+
 	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	aggregator "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/logic/aggregator"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
@@ -33,11 +35,6 @@ func loadConfig() (aggregator.Config[*qresults.English2020Article], error) {
 	inputExchangePrefix := os.Getenv("INPUT_EXCHANGE_PREFIX")
 	if inputExchangePrefix == "" {
 		return aggregator.Config[*qresults.English2020Article]{}, errors.New("INPUT_EXCHANGE_PREFIX environment variable is required")
-	}
-
-	storageDir := os.Getenv("STORAGE_DIR")
-	if storageDir == "" {
-		return aggregator.Config[*qresults.English2020Article]{}, errors.New("STORAGE_DIR environment variable is required")
 	}
 
 	expectedEOFs := 1
@@ -74,8 +71,8 @@ func loadConfig() (aggregator.Config[*qresults.English2020Article], error) {
 		MomHost:             momHost,
 		MomPort:             momPort,
 		InputExchangePrefix: inputExchangePrefix,
-		StorageDir:          storageDir,
-		StorageName:         "q1",
+		Stage:               utils.Q1AggregatorStage,
+		UpstreamStage:       utils.EnglishFilterStage,
 		QueryCode:           qresults.Q1Code,
 		ExpectedMsgCode:     messages.Q1ResultCode,
 		ExpectedEOFs:        expectedEOFs,

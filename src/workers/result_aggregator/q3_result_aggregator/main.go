@@ -6,6 +6,8 @@ import (
 	"os"
 	"strconv"
 
+	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
+
 	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	aggregator "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/logic/aggregator"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
@@ -33,11 +35,6 @@ func loadConfig() (aggregator.Config[*qresults.SharedWord], error) {
 	inputExchangePrefix := os.Getenv("INPUT_EXCHANGE_PREFIX")
 	if inputExchangePrefix == "" {
 		return aggregator.Config[*qresults.SharedWord]{}, errors.New("INPUT_EXCHANGE_PREFIX environment variable is required")
-	}
-
-	storageDir := os.Getenv("STORAGE_DIR")
-	if storageDir == "" {
-		return aggregator.Config[*qresults.SharedWord]{}, errors.New("STORAGE_DIR environment variable is required")
 	}
 
 	expectedEOFs := 1
@@ -74,8 +71,8 @@ func loadConfig() (aggregator.Config[*qresults.SharedWord], error) {
 		MomHost:             momHost,
 		MomPort:             momPort,
 		InputExchangePrefix: inputExchangePrefix,
-		StorageDir:          storageDir,
-		StorageName:         "q3",
+		Stage:               utils.Q3AggregatorStage,
+		UpstreamStage:       utils.SharedWordsAggregatorStage,
 		QueryCode:           qresults.Q3Code,
 		ExpectedMsgCode:     messages.Q3ResultCode,
 		ExpectedEOFs:        expectedEOFs,
