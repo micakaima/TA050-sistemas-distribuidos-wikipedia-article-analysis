@@ -8,6 +8,8 @@ import (
 	"syscall"
 	"time"
 
+	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/pipeline"
+
 	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	generic "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/generic"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
@@ -35,11 +37,10 @@ type YearSplitterConfig struct {
 }
 
 type YearSplitterWorker struct {
+	node                      *pipeline.Node
 	inputExchange             middleware.Middleware
 	outputExchangeOld         middleware.ExchangeMiddleware
 	outputExchangeNew         middleware.ExchangeMiddleware
-	recvEofCountMap           map[uint64]int
-	vocabularyExtractorAmount int
 	oldArticlesAveragerAmount int
 	oldArticlesAveragerPrefix string
 	aboveAverageFilterAmount  int
@@ -77,18 +78,30 @@ func New(config YearSplitterConfig) (*YearSplitterWorker, error) {
 		return nil, err
 	}
 
-	return &YearSplitterWorker{
+	worker := &YearSplitterWorker{
 		inputExchange:             inputExchange,
 		outputExchangeOld:         outputExchangeOld,
 		outputExchangeNew:         outputExchangeNew,
-		recvEofCountMap:           map[uint64]int{},
-		vocabularyExtractorAmount: config.VocabularyExtractorAmount,
 		oldArticlesAveragerAmount: config.OldArticlesAveragerAmount,
 		oldArticlesAveragerPrefix: config.OldArticlesAveragerPrefix,
 		aboveAverageFilterAmount:  config.AboveAverageFilterAmount,
 		aboveAverageFilterPrefix:  config.AboveAverageFilterPrefix,
 		heartbeatResponder:        heartbeatResponder,
-	}, nil
+	}
+	worker.node, err = pipeline.New(pipeline.Config{
+		Self:        utils.NodeKey(utils.YearSplitterStage, config.Id),
+		Persistence: config.Persistence,
+		Senders: func(uint64) []uint16 {
+			return utils.NodeKeys(utils.VocabularyExtractorStage, config.VocabularyExtractorAmount)
+		},
+		Accepts:    []messages.InnerMsgCode{messages.WordCountCode},
+		Process:    worker.process,
+		EOFTargets: worker.eofTargets,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return worker, nil
 }
 
 func (w *YearSplitterWorker) Run() {
@@ -98,6 +111,7 @@ func (w *YearSplitterWorker) Run() {
 	var wg sync.WaitGroup
 
 	w.heartbeatResponder.Start()
+	w.node.Start()
 
 	utils.SpawnWithWG(&wg, func() {
 		w.inputExchange.StartConsuming(func(msg middleware.Message, ack, nack func()) {
@@ -125,6 +139,8 @@ func (w *YearSplitterWorker) handleSignals(done chan struct{}) {
 
 func (w *YearSplitterWorker) shutdown() {
 	w.heartbeatResponder.Stop()
+	// Antes de cerrar las conexiones: persiste y ackea lo pendiente.
+	w.node.Close()
 	if err := w.inputExchange.Close(); err != nil {
 		slog.Error("While closing input queue", "err", err)
 	}
@@ -134,76 +150,6 @@ func (w *YearSplitterWorker) shutdown() {
 	if err := w.outputExchangeNew.Close(); err != nil {
 		slog.Error("While closing New output exchange", "err", err)
 	}
-}
-
-func (w *YearSplitterWorker) handleMessage(msg middleware.Message, ack, nack func()) {
-	switch msg.MsgCode {
-	case messages.WordCountCode:
-		if err := w.handleWordCount(msg); err != nil {
-			slog.Error("While handling Word Count Batch message")
-			nack()
-			return
-		}
-	case messages.EOFCode:
-		if err := w.handleEOF(msg); err != nil {
-			slog.Error("While handling EOF message")
-			nack()
-			return
-		}
-	default:
-		slog.Debug("Received unexpected inner message code")
-		nack()
-		return
-	}
-	ack()
-}
-
-func (w *YearSplitterWorker) handleWordCount(msg middleware.Message) error {
-	wordCountBatch, err := messages.WordCountBatchFromBytes([]byte(msg.Body))
-	if err != nil {
-		slog.Debug("While reading Word Count Batch message")
-		return err
-	}
-	oldArticlesCount, newArticlesCount := splitByYear(*wordCountBatch)
-
-	if err := w.sendOldArticlesCount(msg.ClientID, oldArticlesCount); err != nil {
-		slog.Debug("While sending Old Articles Word Count Batch message", "err", err)
-		return err
-	}
-	if err := w.sendNewArticlesCounts(msg.ClientID, newArticlesCount); err != nil {
-		slog.Debug("While sending New Articles Word Count Batch message", "err", err)
-		return err
-	}
-
-	return nil
-}
-
-func (w *YearSplitterWorker) handleEOF(msg middleware.Message) error {
-	w.recvEofCountMap[msg.ClientID]++
-	if w.recvEofCountMap[msg.ClientID] < w.vocabularyExtractorAmount {
-		return nil
-	}
-	delete(w.recvEofCountMap, msg.ClientID)
-
-	slog.Info("Received all EOF messages from VocabularyExtractor")
-	eof := messages.EofMsg{}
-	eofMessage, err := middleware.NewMessage(msg.ClientID, messages.EOFCode, &eof)
-	if err != nil {
-		slog.Debug("While creating EOF message", "err", err)
-		return err
-	}
-
-	if err := w.sendToOldAverager(msg.ClientID, *eofMessage); err != nil {
-		slog.Debug("While sending EOF message", "err", err)
-		return err
-	}
-
-	for n := 0; n < w.aboveAverageFilterAmount; n++ {
-		if err := w.sendToAboveAverageFilter(*eofMessage, n); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func splitByYear(wordCountBatch generic.Batch[*messages.WordCount]) (generic.Batch[*messages.OldArticleWordCount], generic.Batch[*messages.NewArticleWordCount]) {
@@ -228,38 +174,26 @@ func splitByYear(wordCountBatch generic.Batch[*messages.WordCount]) (generic.Bat
 	return oldArticlesWordCount, newArticlesWordCount
 }
 
-func (w *YearSplitterWorker) sendToOldAverager(clientID uint64, msg middleware.Message) error {
-	targetNode := utils.GetTargetNodeByClientID(clientID, w.oldArticlesAveragerAmount)
-	routingKey := utils.GenerateRoutingKey(w.oldArticlesAveragerPrefix, targetNode)
-	if err := w.outputExchangeOld.SendToKey(msg, routingKey); err != nil {
-		return err
-	}
-	return nil
+func (w *YearSplitterWorker) handleMessage(msg middleware.Message, ack, nack func()) {
+	w.node.Handle(msg, ack, nack)
 }
 
-func (w *YearSplitterWorker) sendToAboveAverageFilter(msg middleware.Message, targetNode int) error {
-	routingKey := utils.GenerateRoutingKey(w.aboveAverageFilterPrefix, targetNode)
-	if err := w.outputExchangeNew.SendToKey(msg, routingKey); err != nil {
-		return err
-	}
-	return nil
-}
-
-func (w *YearSplitterWorker) sendOldArticlesCount(clientID uint64, oldArticlesCount generic.Batch[*messages.OldArticleWordCount]) error {
-	oldArticlesMsg, err := middleware.NewMessage(clientID, messages.OldArticleCountCode, &oldArticlesCount)
+func (w *YearSplitterWorker) process(msg middleware.Message) ([]pipeline.Output, error) {
+	wordCountBatch, err := messages.WordCountBatchFromBytes([]byte(msg.Body))
 	if err != nil {
-		slog.Debug("While creating Old Articles Word Count Batch message", "err", err)
-		return err
+		return nil, err
 	}
-	if err := w.sendToOldAverager(clientID, *oldArticlesMsg); err != nil {
-		return err
-	}
-	return nil
-}
+	oldArticlesCount, newArticlesCount := splitByYear(*wordCountBatch)
 
-func (w *YearSplitterWorker) sendNewArticlesCounts(clientID uint64, newArticlesCounts generic.Batch[*messages.NewArticleWordCount]) error {
+	oldTarget := w.oldAveragerTarget(msg.ClientID)
+	oldOutput, err := pipeline.NewOutput(oldTarget.Exchange, oldTarget.Key, messages.OldArticleCountCode, &oldArticlesCount)
+	if err != nil {
+		return nil, err
+	}
+	outputs := []pipeline.Output{oldOutput}
+
 	articlesByNode := make(map[int]generic.Batch[*messages.NewArticleWordCount])
-	for _, item := range newArticlesCounts.Items {
+	for _, item := range newArticlesCount.Items {
 		targetNode := utils.GetTargetNodeByArticleID(item.ArticleID, w.aboveAverageFilterAmount)
 		b, exists := articlesByNode[targetNode]
 		if !exists {
@@ -269,13 +203,29 @@ func (w *YearSplitterWorker) sendNewArticlesCounts(clientID uint64, newArticlesC
 		articlesByNode[targetNode] = b
 	}
 	for node, b := range articlesByNode {
-		msg, err := middleware.NewMessage(clientID, messages.NewArticleCountCode, &b)
+		target := w.aboveAverageTarget(node)
+		out, err := pipeline.NewOutput(target.Exchange, target.Key, messages.NewArticleCountCode, &b)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if err := w.sendToAboveAverageFilter(*msg, node); err != nil {
-			return err
-		}
+		outputs = append(outputs, out)
 	}
-	return nil
+	return outputs, nil
+}
+
+func (w *YearSplitterWorker) oldAveragerTarget(clientID uint64) pipeline.Target {
+	targetNode := utils.GetTargetNodeByClientID(clientID, w.oldArticlesAveragerAmount)
+	return pipeline.Target{Exchange: w.outputExchangeOld, Key: utils.GenerateRoutingKey(w.oldArticlesAveragerPrefix, targetNode)}
+}
+
+func (w *YearSplitterWorker) aboveAverageTarget(node int) pipeline.Target {
+	return pipeline.Target{Exchange: w.outputExchangeNew, Key: utils.GenerateRoutingKey(w.aboveAverageFilterPrefix, node)}
+}
+
+func (w *YearSplitterWorker) eofTargets(clientID uint64) []pipeline.Target {
+	targets := []pipeline.Target{w.oldAveragerTarget(clientID)}
+	for n := 0; n < w.aboveAverageFilterAmount; n++ {
+		targets = append(targets, w.aboveAverageTarget(n))
+	}
+	return targets
 }
