@@ -71,15 +71,14 @@ def persistence_env(config):
     ]
 
 def add_persistence(docker_compose, config, monitored_types):
-    """Agrega las variables de persistencia a gateways y workers, y un volumen de estado por worker."""
+    """Agrega las variables de persistencia y un volumen de estado a gateways y workers.
+    El gateway guarda ahí los clientes activos, para abortarlos si cae."""
     for service_name, service_def in docker_compose["services"].items():
         if not any(service_name.startswith(f"{node_type}_") for node_type in monitored_types):
             continue
         service_def["environment"].extend(persistence_env(config))
-        # El gateway no persiste estado: solo usa prefetch y duplicacion.
-        if not service_name.startswith("gateway_"):
-            volume = f"{config['host_state_dir']}/{service_name}:{config['state_dir']}"
-            service_def.setdefault("volumes", []).append(volume)
+        volume = f"{config['host_state_dir']}/{service_name}:{config['state_dir']}"
+        service_def.setdefault("volumes", []).append(volume)
 
 def generate_client_containers(docker_compose, config):
     for i in range(config["cant_clients"]):

@@ -9,6 +9,8 @@ import (
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/client/client"
 )
 
+const defaultSessionAttempts = 5
+
 func loadConfig() (client.ClientConfig, error) {
 	loadBalancerHost := os.Getenv("LOAD_BALANCER_HOST")
 	if loadBalancerHost == "" {
@@ -46,7 +48,16 @@ func loadConfig() (client.ClientConfig, error) {
 		return client.ClientConfig{}, fmt.Errorf(client.ConfigSetupError, "CONNECTION_ATTEMPTS_DELAY_MS")
 	}
 
+	// Opcional: reintentos de la sesión completa ante un corte de conexión.
+	sessionAttempts := defaultSessionAttempts
+	if value := os.Getenv("SESSION_ATTEMPTS"); value != "" {
+		if sessionAttempts, err = strconv.Atoi(value); err != nil {
+			return client.ClientConfig{}, fmt.Errorf(client.ConfigSetupError, "SESSION_ATTEMPTS")
+		}
+	}
+
 	return client.ClientConfig{
+		SessionAttempts:           sessionAttempts,
 		LoadBalancerHost:          loadBalancerHost,
 		LoadBalancerPort:          loadBalancerPort,
 		InputDir:                  inputDir,

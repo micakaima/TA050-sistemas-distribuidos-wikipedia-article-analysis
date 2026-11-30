@@ -49,10 +49,14 @@ func (registry *ClientRegistry) Add(client ClientState) {
 	registry.clients[client.ClientID] = client
 }
 
-func (registry *ClientRegistry) Remove(id uint64) {
+// Remove saca al cliente e indica si seguía registrado. Solo una llamada por cliente
+// devuelve true: decide si el cliente terminó bien o se aborta.
+func (registry *ClientRegistry) Remove(id uint64) (ClientState, bool) {
 	registry.mutex.Lock()
 	defer registry.mutex.Unlock()
+	client, ok := registry.clients[id]
 	delete(registry.clients, id)
+	return client, ok
 }
 
 func (registry *ClientRegistry) WithLock(action func(map[uint64]ClientState)) {

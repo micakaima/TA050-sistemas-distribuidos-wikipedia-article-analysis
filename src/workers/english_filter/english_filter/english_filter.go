@@ -67,6 +67,7 @@ func New(config Config) (*EnglishFilterWorker, error) {
 	}
 	worker.node, err = pipeline.New(pipeline.Config{
 		Self:        utils.NodeKey(utils.EnglishFilterStage, config.Id),
+		Control:     &pipeline.ControlConfig{Name: inputExchangeRoutingKey[0], Settings: connSettings},
 		Persistence: config.Persistence,
 		Senders:     func(uint64) []uint16 { return utils.NodeKeys(utils.YearFilterStage, config.YearFilterAmount) },
 		Accepts:     []messages.InnerMsgCode{messages.EnglishCandidateCode},

@@ -14,7 +14,7 @@ import (
 
 func TestRepeatedQueryResultIsDeliveredOnce(t *testing.T) {
 	server, clientConn := net.Pipe()
-	gw := &Gateway{registry: clientregistry.NewClientRegistry(), expectedQueries: 2}
+	gw := newTestGateway(t, t.TempDir(), 2)
 	client := clientregistry.NewClientState(server, 0)
 	gw.registry.Add(client)
 

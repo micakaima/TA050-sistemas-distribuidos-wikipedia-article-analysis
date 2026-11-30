@@ -78,6 +78,7 @@ func New[T generic.SerializableMessage](config Config[T]) (*Aggregator[T], error
 	expectedEOFs := max(config.ExpectedEOFs, 1)
 	aggregator.node, err = pipeline.New(pipeline.Config{
 		Self:        utils.NodeKey(config.Stage, config.Id),
+		Control:     &pipeline.ControlConfig{Name: inputRoutingKey[0], Settings: settings},
 		Persistence: config.Persistence,
 		Senders:     func(uint64) []uint16 { return utils.NodeKeys(config.UpstreamStage, expectedEOFs) },
 		Accepts:     []messages.InnerMsgCode{config.ExpectedMsgCode},

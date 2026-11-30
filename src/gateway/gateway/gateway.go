@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -45,6 +46,9 @@ type Gateway struct {
 	columnFilterAmount   int
 	columnFilterPrefix   string
 	outputExchange       middleware.ExchangeMiddleware
+	controlExchange      middleware.Middleware
+	active               *activeClients
+	orphans              []uint64 // clientes que quedaron abiertos antes de una caída
 	listener             net.Listener
 	expectedQueries      int
 	wg                   sync.WaitGroup
@@ -67,10 +71,27 @@ func NewGateway(config GatewayConfig) (*Gateway, error) {
 		return nil, err
 	}
 
+	controlExchange, err := middleware.CreateControlMiddleware("", connSettings)
+	if err != nil {
+		columnFilterExchange.Close()
+		outputExchange.Close()
+		return nil, err
+	}
+
+	active, orphans, err := loadActiveClients(config.Persistence.StateDir, config.Persistence.Fsync)
+	if err != nil {
+		columnFilterExchange.Close()
+		outputExchange.Close()
+		controlExchange.Close()
+		return nil, err
+	}
+
 	listener, err := net.Listen("tcp", config.ServerHost+":"+config.ServerPort)
 	if err != nil {
 		columnFilterExchange.Close()
 		outputExchange.Close()
+		controlExchange.Close()
+		active.Close()
 		return nil, err
 	}
 
@@ -78,6 +99,8 @@ func NewGateway(config GatewayConfig) (*Gateway, error) {
 	if err != nil {
 		columnFilterExchange.Close()
 		outputExchange.Close()
+		controlExchange.Close()
+		active.Close()
 		listener.Close()
 		return nil, err
 	}
@@ -88,6 +111,9 @@ func NewGateway(config GatewayConfig) (*Gateway, error) {
 		columnFilterAmount:   config.ColumnFilterAmount,
 		columnFilterPrefix:   config.ColumnFilterPrefix,
 		outputExchange:       outputExchange,
+		controlExchange:      controlExchange,
+		active:               active,
+		orphans:              orphans,
 		listener:             listener,
 		expectedQueries:      config.ExpectedQueries,
 		heartbeatResponder:   heartbeatResponder,
@@ -103,6 +129,7 @@ func (gateway *Gateway) Run() error {
 	defer close(done)
 
 	gateway.heartbeatResponder.Start()
+	gateway.abortOrphans()
 
 	utils.SpawnWithWG(&gateway.wg, func() {
 		gateway.outputExchange.StartConsuming(func(msg middleware.Message, ack func(), nack func()) {
@@ -119,10 +146,15 @@ func (gateway *Gateway) Run() error {
 			gateway.handleShutdown()
 			return err
 		}
-		slog.Info("Client connected...")
-
 		client := clientregistry.NewClientState(conn, uint16(gateway.id))
+		// Antes de reenviar datos: si el gateway cae, al reiniciar sabrá que debe abortarlo.
+		if err := gateway.active.Started(client.ClientID); err != nil {
+			slog.Error("While registering active client", "err", err)
+			conn.Close()
+			continue
+		}
 		gateway.registry.Add(client)
+		slog.Info("Client connected", "client", client.ClientID)
 
 		utils.SpawnWithWG(&gateway.wg, func() {
 			gateway.handleClientRequest(client)
@@ -166,10 +198,16 @@ func (gateway *Gateway) handleShutdown() {
 	if err := gateway.outputExchange.Close(); err != nil {
 		slog.Debug("While closing output exchange")
 	}
+	if err := gateway.controlExchange.Close(); err != nil {
+		slog.Debug("While closing control exchange")
+	}
+	if err := gateway.active.Close(); err != nil {
+		slog.Debug("While closing active clients log")
+	}
 }
 
-// ingestState numera los mensajes que el gateway envía por un cliente. Vive en memoria:
-// el gateway no se cae (supuesto de la cátedra).
+// ingestState numera los mensajes que el gateway envía por un cliente. Vive en memoria: si el
+// gateway cae, el cliente no puede retomarse y se aborta (ver abortOrphans).
 type ingestState struct {
 	batchSeq  uint64
 	sentPerCF []uint64 // mensajes de datos enviados a cada column_filter
@@ -179,37 +217,95 @@ func (gateway *Gateway) nodeKey() uint16 {
 	return utils.NodeKey(utils.GatewayStage, gateway.id)
 }
 
+// handleClientRequest atiende la conexión del cliente hasta que termina o se corta. Cualquier
+// corte antes de entregarle los resultados aborta al cliente en todo el pipeline.
 func (gateway *Gateway) handleClientRequest(client clientregistry.ClientState) {
+	defer client.Conn.Close()
+	if err := gateway.receiveArticles(client); err != nil {
+		gateway.abortClient(client.ClientID, err)
+		return
+	}
+	// Tras el EOF el cliente solo envía el Ack final. Seguir leyendo detecta enseguida que se
+	// desconectó mientras esperaba resultados.
+	msgType, err := external.ReadMsgCode(client.Conn)
+	if err == nil && msgType == external.Ack {
+		slog.Debug("Client acknowledged the end of results", "client", client.ClientID)
+		return
+	}
+	if err == nil {
+		err = fmt.Errorf("unexpected message type %v while waiting results", msgType)
+	}
+	// Si el cliente ya había recibido todo, abortClient no hace nada.
+	gateway.abortClient(client.ClientID, err)
+}
+
+// receiveArticles reenvía los batches del cliente hasta su EOF.
+func (gateway *Gateway) receiveArticles(client clientregistry.ClientState) error {
 	ingest := &ingestState{sentPerCF: make([]uint64, gateway.columnFilterAmount)}
-loop:
 	for {
 		msgType, err := external.ReadMsgCode(client.Conn)
 		if err != nil {
 			if errors.Is(err, io.EOF) {
-				slog.Debug("Client disconnected gracefully")
-				return
+				return errors.New("client disconnected before sending EOF")
 			}
-			slog.Error("While reading message type", "err", err)
-			return
+			return fmt.Errorf("reading message type: %w", err)
 		}
 
 		switch msgType {
 		case external.ArticlesBatch:
 			if err := gateway.handleArticlesBatch(client, ingest); err != nil {
-				slog.Error("While handling Articles Batch", "err", err)
-				return
+				return fmt.Errorf("handling Articles Batch: %w", err)
 			}
 		case external.EOF:
 			if err := gateway.handleEOF(client, ingest); err != nil {
-				slog.Error("While handling EOF message", "err", err)
-				return
+				return fmt.Errorf("handling EOF message: %w", err)
 			}
-			break loop
+			return nil
 		default:
-			slog.Error("Read unexpected message type")
-			return
+			return fmt.Errorf("unexpected message type %v", msgType)
 		}
 	}
+}
+
+// abortClient saca al cliente y avisa a todos los nodos que descarten su estado. Es
+// idempotente: solo actúa quien lo saca del registro.
+func (gateway *Gateway) abortClient(clientID uint64, reason error) {
+	client, ok := gateway.registry.Remove(clientID)
+	if !ok {
+		return
+	}
+	if err := client.Conn.Close(); err != nil {
+		slog.Debug("While closing client conn", "err", err)
+	}
+	slog.Warn("Client lost before finishing, aborting", "client", clientID, "reason", reason)
+	gateway.publishAbort(clientID)
+}
+
+// abortOrphans aborta los clientes que el gateway atendía antes de caer.
+func (gateway *Gateway) abortOrphans() {
+	for _, clientID := range gateway.orphans {
+		slog.Warn("Client left open by a previous gateway run, aborting", "client", clientID)
+		gateway.publishAbort(clientID)
+	}
+	gateway.orphans = nil
+}
+
+func (gateway *Gateway) publishAbort(clientID uint64) {
+	abort := middleware.Message{
+		ClientID: clientID,
+		MsgCode:  messages.AbortCode,
+		Sender:   gateway.nodeKey(),
+		MsgID:    utils.DeriveMsgID(uint64(gateway.nodeKey()), clientID, uint64(messages.AbortCode)),
+	}
+	if err := gateway.controlExchange.Send(abort); err != nil {
+		// Queda abierto en el log: se reintenta al reiniciar el gateway.
+		slog.Error("While publishing Abort", "client", clientID, "err", err)
+		return
+	}
+	if err := gateway.active.Ended(clientID); err != nil {
+		slog.Error("While closing client in active clients log", "client", clientID, "err", err)
+	}
+	slog.Info("Abort published", "client", clientID)
 }
 
 func (gateway *Gateway) handleArticlesBatch(client clientregistry.ClientState, ingest *ingestState) error {
@@ -318,8 +414,9 @@ func (gateway *Gateway) handleQueryResult(msg middleware.Message, clientState cl
 		return
 	}
 	if err := external.WriteQueryResult(clientState.Conn, *queryResult); err != nil {
-		slog.Debug("While writing QueryResult message", "err", err)
-		nack()
+		// Reencolarlo no sirve: el cliente ya no está. Se aborta y se descarta el resultado.
+		gateway.abortClient(msg.ClientID, fmt.Errorf("writing QueryResult: %w", err))
+		ack()
 		return
 	}
 	slog.Info("[GATEWAY] Delivering query result to client", "client", msg.ClientID, "query", queryResult.QueryCode)
@@ -330,19 +427,18 @@ func (gateway *Gateway) handleQueryResult(msg middleware.Message, clientState cl
 	ack()
 }
 
-// finishClient avisa al cliente que no habrá más resultados y espera su confirmación.
+// finishClient da por terminado al cliente y le avisa que no habrá más resultados. Con todas
+// las queries entregadas los sumideros ya cerraron al cliente: no hay estado que abortar,
+// aunque falle el envío del EOF. El Ack final lo lee handleClientRequest.
 func (gateway *Gateway) finishClient(clientState clientregistry.ClientState) {
-	defer gateway.registry.Remove(clientState.ClientID)
+	if _, ok := gateway.registry.Remove(clientState.ClientID); !ok {
+		return
+	}
+	if err := gateway.active.Ended(clientState.ClientID); err != nil {
+		slog.Error("While closing client in active clients log", "client", clientState.ClientID, "err", err)
+	}
+	slog.Info("Client finished", "client", clientState.ClientID)
 	if err := external.WriteEOF(clientState.Conn); err != nil {
-		slog.Debug("While writing EOF message", "err", err)
-		return
-	}
-	msgType, err := external.ReadMsgCode(clientState.Conn)
-	if err != nil {
-		slog.Debug("While reading message type", "err", err)
-		return
-	}
-	if msgType != external.Ack {
-		slog.Debug("Unexpected message type")
+		slog.Debug("While writing EOF message", "client", clientState.ClientID, "err", err)
 	}
 }

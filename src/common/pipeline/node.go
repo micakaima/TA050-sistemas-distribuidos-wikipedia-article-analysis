@@ -68,6 +68,16 @@ type Config struct {
 	// OnFatal se invoca ante una falla irrecuperable. Por defecto termina el proceso para
 	// que el health checker reinicie el nodo y este recupere su estado desde disco.
 	OnFatal func(error)
+	// Control, si no es nil, suscribe el nodo al exchange de control para recibir los
+	// Abort de clientes desconectados.
+	Control *ControlConfig
+}
+
+// ControlConfig identifica la cola de control de la réplica.
+type ControlConfig struct {
+	// Name distingue a la réplica (p. ej. su routing key de entrada); la cola es control.<Name>.
+	Name     string
+	Settings middleware.ConnSettings
 }
 
 // Node aplica el protocolo de tolerancia a fallas sobre un worker.
@@ -82,6 +92,9 @@ type Node struct {
 
 	stopFlush chan struct{}
 	flushDone sync.WaitGroup
+
+	control     middleware.Middleware
+	controlDone sync.WaitGroup
 }
 
 // Convención de lock: las funciones privadas con sufijo Locked requieren n.mu tomado y no
@@ -133,6 +146,14 @@ func New(config Config) (*Node, error) {
 	if err := n.recover(); err != nil {
 		return nil, err
 	}
+	if config.Control != nil {
+		queue := middleware.ControlQueueName(config.Control.Name)
+		if n.control, err = middleware.CreateControlMiddleware(queue, config.Control.Settings); err != nil {
+			n.store.Close()
+			_ = n.tombs.Close()
+			return nil, fmt.Errorf("creating control queue %s: %w", queue, err)
+		}
+	}
 	return n, nil
 }
 
@@ -171,6 +192,14 @@ func (n *Node) Start() {
 	n.stopFlush = make(chan struct{})
 	n.flushDone.Add(1)
 	go n.flushPeriodically(n.config.Persistence.CommitInterval, n.stopFlush)
+
+	if n.control != nil {
+		utils.SpawnWithWG(&n.controlDone, func() {
+			if err := n.control.StartConsuming(n.HandleControl); err != nil {
+				slog.Error("While consuming control queue", "err", err)
+			}
+		})
+	}
 }
 
 // flushPeriodically persiste y ackea lo pendiente cada interval, aunque no se complete un lote.
@@ -190,7 +219,15 @@ func (n *Node) flushPeriodically(interval time.Duration, stop <-chan struct{}) {
 
 // Close persiste y ackea lo pendiente. Debe llamarse antes de cerrar las conexiones.
 func (n *Node) Close() {
-	// Sin el lock: el flush periódico puede estar esperándolo.
+	// Sin el lock: el consumo de control y el flush periódico pueden estar esperándolo.
+	// Cerrar el canal termina el consumo de control (no queda un consumer tag sin cancelar).
+	if n.control != nil {
+		if err := n.control.Close(); err != nil {
+			slog.Error("While closing control queue", "err", err)
+		}
+		n.controlDone.Wait()
+		n.control = nil
+	}
 	if n.stopFlush != nil {
 		close(n.stopFlush)
 		n.flushDone.Wait()
@@ -314,6 +351,45 @@ func (n *Node) handleEOF(msg middleware.Message, ack, nack func()) {
 	n.committer.Stage(msg.ClientID, &entry, ack)
 	slog.Debug("Received EOF", "client", msg.ClientID, "sender", msg.Sender, "data_count", eof.DataCount)
 	n.finishIfReadyLocked(msg.ClientID)
+}
+
+// HandleControl procesa un mensaje del exchange de control. Un Abort descarta el estado del
+// cliente y deja su tombstone, así sus mensajes en vuelo se descartan al llegar. Es idempotente.
+func (n *Node) HandleControl(msg middleware.Message, ack, nack func()) {
+	if msg.MsgCode != messages.AbortCode {
+		slog.Error("Received unexpected control message code", "code", msg.MsgCode)
+		ack()
+		return
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if err := n.abortLocked(msg.ClientID); err != nil {
+		// Sin ack: tras el reinicio el broker reentrega el Abort.
+		n.config.OnFatal(fmt.Errorf("aborting client %d: %w", msg.ClientID, err))
+		return
+	}
+	ack()
+}
+
+func (n *Node) abortLocked(clientID uint64) error {
+	n.assertLocked()
+	if n.tombs.Has(clientID) {
+		slog.Debug("Abort of an already closed client", "client", clientID)
+		return nil
+	}
+	// Lo pendiente del cliente se escribe y se ackea antes de borrar su directorio; si no,
+	// un flush posterior lo volvería a crear.
+	n.committer.Flush()
+	if err := n.tombs.Add(clientID); err != nil {
+		return err
+	}
+	if err := n.store.Delete(clientID); err != nil {
+		return err
+	}
+	_, hadState := n.clients[clientID]
+	delete(n.clients, clientID)
+	slog.Info("Client aborted, state removed", "client", clientID, "had_state", hadState)
+	return nil
 }
 
 // finishIfReadyLocked primero persiste todo lo del cliente, emite las salidas

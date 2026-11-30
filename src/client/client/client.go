@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -29,24 +30,19 @@ type ClientConfig struct {
 	BatchSize                 uint32
 	ConnectionAttempts        int
 	ConnectionAttemptsDelayMs int
+	// SessionAttempts es cuántas veces se reinicia la sesión completa si se corta la conexión.
+	SessionAttempts int
 }
 
 type Client struct {
+	connMu  sync.Mutex
 	conn    net.Conn
 	running atomic.Bool
 	config  ClientConfig
 }
 
 func NewClient(config ClientConfig) (*Client, error) {
-	serverHost, serverPort, err := obtainGateway(config)
-	if err != nil {
-		return nil, err
-	}
-	conn, err := connectTo(serverHost, serverPort, config.ConnectionAttempts, config.ConnectionAttemptsDelayMs)
-	if err != nil {
-		return nil, err
-	}
-	client := &Client{conn: conn, config: config}
+	client := &Client{config: config}
 	client.running.Store(true)
 	return client, nil
 }
@@ -56,6 +52,7 @@ func obtainGateway(config ClientConfig) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
+	defer loadBalancerConn.Close()
 	if err := expectMsgType(loadBalancerConn, external.Redirect); err != nil {
 		return "", "", err
 	}
@@ -96,27 +93,68 @@ func expectMsgType(conn net.Conn, expectedMsgCode external.ExternalMsgCode) erro
 	return nil
 }
 
+// Run ejecuta la sesión y, si se corta (p. ej. cayó el gateway), la reinicia desde cero: el
+// servidor aborta al cliente anterior y la nueva sesión es un cliente nuevo.
 func (client *Client) Run() error {
-	defer client.conn.Close()
 	done := make(chan struct{})
 	client.handleSignals(done)
 	defer close(done)
 
+	attempts := max(client.config.SessionAttempts, 1)
+	var err error
+	for attempt := 1; attempt <= attempts; attempt++ {
+		err = client.runSession()
+		if err == nil || !client.running.Load() {
+			return nil
+		}
+		slog.Warn("[CLIENT] Session lost", "attempt", attempt, "max_attempts", attempts, "err", err)
+		if attempt < attempts {
+			time.Sleep(time.Duration(client.config.ConnectionAttemptsDelayMs) * time.Millisecond)
+			slog.Info("[CLIENT] Restarting from scratch as a new client")
+		}
+	}
+	return err
+}
+
+func (client *Client) runSession() error {
+	serverHost, serverPort, err := obtainGateway(client.config)
+	if err != nil {
+		return fmt.Errorf("obtaining gateway: %w", err)
+	}
+	conn, err := connectTo(serverHost, serverPort, client.config.ConnectionAttempts, client.config.ConnectionAttemptsDelayMs)
+	if err != nil {
+		return fmt.Errorf("connecting to %s: %w", serverHost, err)
+	}
+	if !client.setConn(conn) {
+		return nil
+	}
+	defer client.closeConn()
+	slog.Info("[CLIENT] Connected to gateway", "gateway", serverHost)
+
 	if err := client.sendWikiRecords(); err != nil {
-		if client.running.Load() {
-			return err
-		}
-		return nil
+		return err
 	}
+	return client.recvQueriesAnswers()
+}
 
-	if err := client.recvQueriesAnswers(); err != nil {
-		if client.running.Load() {
-			return err
-		}
-		return nil
+// setConn publica la conexión de la sesión para que SIGTERM pueda cerrarla.
+func (client *Client) setConn(conn net.Conn) bool {
+	client.connMu.Lock()
+	defer client.connMu.Unlock()
+	if !client.running.Load() {
+		conn.Close()
+		return false
 	}
+	client.conn = conn
+	return true
+}
 
-	return nil
+func (client *Client) closeConn() {
+	client.connMu.Lock()
+	defer client.connMu.Unlock()
+	if client.conn != nil {
+		client.conn.Close()
+	}
 }
 
 func (client *Client) handleSignals(done chan struct{}) {
@@ -127,7 +165,7 @@ func (client *Client) handleSignals(done chan struct{}) {
 		case <-signals:
 			slog.Info("SIGTERM signal received")
 			client.running.Store(false)
-			client.conn.Close()
+			client.closeConn()
 		case <-done:
 			return
 		}

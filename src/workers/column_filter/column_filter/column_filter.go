@@ -83,6 +83,7 @@ func New(config Config) (*ColumnFilterWorker, error) {
 	}
 	worker.node, err = pipeline.New(pipeline.Config{
 		Self:        utils.NodeKey(utils.ColumnFilterStage, config.Id),
+		Control:     &pipeline.ControlConfig{Name: inputExchangeRoutingKey[0], Settings: connSettings},
 		Persistence: config.Persistence,
 		Senders: func(clientID uint64) []uint16 {
 			return []uint16{utils.NodeKey(utils.GatewayStage, int(utils.ExtractGatewayId(clientID)))}

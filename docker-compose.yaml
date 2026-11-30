@@ -81,6 +81,8 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    volumes:
+    - ./data/state/gateway_0:/app/state
   gateway_1:
     build:
       context: .
@@ -109,6 +111,8 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    volumes:
+    - ./data/state/gateway_1:/app/state
   load_balancer:
     build:
       context: .

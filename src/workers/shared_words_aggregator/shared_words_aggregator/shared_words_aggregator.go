@@ -71,6 +71,7 @@ func New(config SharedWordsAggregatorConfig) (*SharedWordsAggregatorWorker, erro
 	}
 	worker.node, err = pipeline.New(pipeline.Config{
 		Self:        utils.NodeKey(utils.SharedWordsAggregatorStage, config.Id),
+		Control:     &pipeline.ControlConfig{Name: inputExchangeRoutingKey[0], Settings: connSettings},
 		Persistence: config.Persistence,
 		Senders: func(uint64) []uint16 {
 			return utils.NodeKeys(utils.VocabularyExtractorStage, config.VocabularyExtractorAmount)

@@ -90,6 +90,7 @@ func New(config Config) (*YearFilterWorker, error) {
 	}
 	worker.node, err = pipeline.New(pipeline.Config{
 		Self:        utils.NodeKey(utils.YearFilterStage, config.Id),
+		Control:     &pipeline.ControlConfig{Name: inputExchangeRoutingKey[0], Settings: connSettings},
 		Persistence: config.Persistence,
 		Senders:     func(uint64) []uint16 { return utils.NodeKeys(utils.ColumnFilterStage, config.ColumnFilterAmount) },
 		Accepts:     []messages.InnerMsgCode{messages.YearCandidateCode},

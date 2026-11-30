@@ -88,6 +88,7 @@ func New(config AboveAverageFilterConfig) (*AboveAverageFilterWorker, error) {
 	}
 	worker.node, err = pipeline.New(pipeline.Config{
 		Self:        utils.NodeKey(utils.AboveAverageFilterStage, config.Id),
+		Control:     &pipeline.ControlConfig{Name: dataInputExchangeRoutingKey[0], Settings: connSettings},
 		Persistence: config.Persistence,
 		Senders:     worker.senders(config),
 		Accepts:     []messages.InnerMsgCode{messages.NewArticleCountCode, messages.AverageCode},
