@@ -1,15 +1,15 @@
-import yaml, os, json
+import yaml, os, json, argparse
 
 CONFIG_FILE_PATH = "./scripts/configs/update_docker_compose_config.json"
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 def load_config(config_path=CONFIG_FILE_PATH):
     if not os.path.exists(config_path):
         raise FileNotFoundError("Config file not found")
-
     with open(config_path, "r", encoding="utf-8") as f:
         data = json.load(f)
-
     return flatten_dict(data)
+
 
 def flatten_dict(d, result=None):
     if result is None:
@@ -20,6 +20,38 @@ def flatten_dict(d, result=None):
         else:
             result[k] = v
     return result
+
+
+def adjust_paths_for_output(docker_compose, output_path):
+    output_dir = os.path.abspath(os.path.dirname(output_path))
+    base = os.path.relpath(REPO_ROOT, output_dir)
+    if base != ".":
+        _adjust_node(docker_compose, base)
+    return docker_compose
+
+
+def _rebase_path(path, base):
+    if path == ".":
+        return base
+    if path.startswith("./"):
+        return f"{base}/{path[2:]}"
+    return path
+
+
+def _adjust_node(node, base):
+    if isinstance(node, dict):
+        for key, item in node.items():
+            if isinstance(item, str) and (key == "context" or item.startswith("./")):
+                node[key] = _rebase_path(item, base)
+            else:
+                _adjust_node(item, base)
+    elif isinstance(node, list):
+        for index, item in enumerate(node):
+            if isinstance(item, str) and item.startswith("./"):
+                node[index] = _rebase_path(item, base)
+            else:
+                _adjust_node(item, base)
+
 
 def persistence_env(config):
     return [
@@ -472,64 +504,75 @@ def generate_health_checker_containers(docker_compose, config):
         }
 
 def generate_load_balancer(docker_compose, config):
-    container_name = "load_balancer"
-    depends_list = [f"gateway_{j}" for j in range(config["cant_gateways"])]
-    for k in range(config["cant_column_filters"]):
-        depends_list.append(f"column_filter_{k}")
-    docker_compose["services"][container_name] = {
-        "build": {
-            "context": ".",
-            "dockerfile": "src/load_balancer/Dockerfile",
-        },
-        "container_name": container_name,
-        "depends_on": depends_list,
-        "environment": [
-            "LOAD_BALANCER_HOST=load_balancer",
-            "LOAD_BALANCER_PORT=5678",
-            "BASE_SERVER_HOST=gateway",
-            "BASE_SERVER_PORT=5679",
-            f"GATEWAY_AMOUNT={config["cant_gateways"]}"
-        ]
-    }
-
-def generate_rabbitmq_container(docker_compose):
-    container_name = "rabbitmq"
-    docker_compose["services"][container_name] = {
-        "build": {
-            "context": "./src/rabbitmq",
-            "dockerfile": "Dockerfile"
-        },
-        "container_name": container_name,
-        "environment": [
-            "RABBITMQ_LOG_LEVELS=error",
-            "RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS=-rabbit max_message_size 536870912"
-        ],
-        "healthcheck": {
-            "interval": "5s",
-            "retries": 10,
-            "start_period": "50s",
-            "test": "rabbitmq-diagnostics check_port_connectivity",
-            "timeout": "3s",
-        },
-        "ports": [
-            "5672:5672",
-            "15672:15672"
-        ],
-        "logging": {
-            "driver": "none"
+    for i in range(config["cant_load_balancers"]):
+        container_name = "load_balancer"
+        depends_list = [f"gateway_{j}" for j in range(config["cant_gateways"])]
+        for k in range(config["cant_column_filters"]):
+            depends_list.append(f"column_filter_{k}")
+        docker_compose["services"][container_name] = {
+            "build": {
+                "context": ".",
+                "dockerfile": "src/load_balancer/Dockerfile",
+            },
+            "container_name": container_name,
+            "depends_on": depends_list,
+            "environment": [
+                "LOAD_BALANCER_HOST=load_balancer",
+                "LOAD_BALANCER_PORT=5678",
+                "BASE_SERVER_HOST=gateway",
+                "BASE_SERVER_PORT=5679",
+                f"GATEWAY_AMOUNT={config["cant_gateways"]}"
+            ]
         }
-    }
+
+
+def generate_rabbitmq_container(docker_compose, config):
+    for i in range(config["cant_rabbit_mq"]):
+        container_name = "rabbitmq"
+        docker_compose["services"][container_name] = {
+            "build": {
+                "context": "./src/rabbitmq",
+                "dockerfile": "Dockerfile"
+            },
+            "container_name": container_name,
+            "environment": [
+                "RABBITMQ_LOG_LEVELS=error",
+                "RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS=-rabbit max_message_size 536870912"
+            ],
+            "healthcheck": {
+                "interval": "5s",
+                "retries": 10,
+                "start_period": "50s",
+                "test": "rabbitmq-diagnostics check_port_connectivity",
+                "timeout": "3s",
+            },
+            "ports": [
+                "5672:5672",
+                "15672:15672"
+            ],
+            "logging": {
+                "driver": "none"
+            }
+        }
 
 def main():
-    config = load_config()
+    parser = argparse.ArgumentParser(description="Genera un docker-compose a partir de un archivo de configuracion")
+    parser.add_argument("config", nargs="?", default=None, help="Ruta al archivo de configuracion JSON")
+    parser.add_argument("--config", dest="config_option", default=None, help="Ruta al archivo de configuracion JSON")
+    parser.add_argument("--output", default=None, help="Ruta de salida del docker-compose generado")
+    args = parser.parse_args()
+
+    config_path = args.config_option if args.config_option is not None else (args.config if args.config is not None else CONFIG_FILE_PATH)
+    config = load_config(config_path)
+    output_filename = args.output if args.output is not None else config["output_filename"]
+
     docker_compose = {
         "services": {}
     }
-
     generate_client_containers(docker_compose, config)
     generate_gateway_containers(docker_compose, config)
     generate_load_balancer(docker_compose, config)
-    generate_rabbitmq_container(docker_compose)
+    generate_rabbitmq_container(docker_compose, config)
     generate_column_filter_containers(docker_compose, config)
     generate_vocabulary_extractor_containers(docker_compose, config)
     generate_shared_words_aggregator_containers(docker_compose, config)
@@ -545,8 +588,15 @@ def main():
     add_persistence(docker_compose, config, config["monitored_types"])
     generate_health_checker_containers(docker_compose, config)
 
-    with open(config["output_filename"], "w") as f:
+    output_path = os.path.abspath(output_filename)
+    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+
+    docker_compose = adjust_paths_for_output(docker_compose, output_path)
+
+    with open(output_path, "w") as f:
         yaml.dump(docker_compose, f, indent=True, sort_keys=False)
+
+    print(f"Generated {output_path}")
 
 if __name__ == "__main__":
     main()

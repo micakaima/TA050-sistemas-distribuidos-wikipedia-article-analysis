@@ -1,0 +1,9 @@
+{
+    "exclude": [
+        "client",
+        "load_balancer",
+        "rabbitmq"
+    ],
+    "kill_interval_sec": 10,
+    "signal": "KILL"
+}

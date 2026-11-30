@@ -1,0 +1,57 @@
+{
+    "nodes": {
+        "cant_clients": 3,
+        "cant_load_balancers": 1,
+        "cant_gateways": 2,
+        "cant_rabbit_mq": 1,
+        "cant_column_filters": 2,
+        "cant_vocabulary_extractors": 2,
+        "cant_year_filters": 2,
+        "cant_english_filters": 2,
+        "cant_bio_filters": 2,
+        "cant_image_downloaders": 2,
+        "cant_year_splitters": 2,
+        "cant_old_articles_averagers": 2,
+        "cant_above_average_filters": 2,
+        "cant_shared_words_aggregators": 2,
+        "cant_partial_top_aggregators": 2,
+        "cant_q1_aggregators": 2,
+        "cant_q2_aggregators": 2,
+        "cant_q3_aggregators": 2,
+        "cant_q4_aggregators": 2,
+        "cant_q5_aggregators": 2,
+        "cant_health_checkers": 3
+    },
+    "connection": {
+        "connection_attempts": 5,
+        "connection_attempts_delay_ms": 1000
+    },
+    "batch_sizes": {
+        "client_batch_size": 50,
+        "above_average_filter_batch_size": 1000
+    },
+    "download": {
+        "max_download_retries": 3,
+        "client_timeout": 10,
+        "user_agent": "Wikipedia-Article-Analysis/1.0",
+        "time_limit": 30,
+        "storage_dir": "/app/storage/image_downloader"
+    },
+    "health_checking": {
+        "monitored_types": [],
+        "connection_attempts": 5,
+        "connection_attempts_delay_ms": 1000,
+        "election_port": 9000,
+        "election_timeout_sec": 2,
+        "heartbeat_port": 9001,
+        "heartbeat_interval_sec": 2,
+        "heartbeat_timeout_ms": 800,
+        "max_missed_heartbeats": 3,
+        "coordinator_timeout_sec": 4,
+        "leader_dead_timeout_ms": 2500,
+        "initial_wait_time_sec": 10,
+        "monitor_service_nodes": false,
+        "show_heartbeat_logs": false
+    },
+    "output_filename": "demo/random_kills_scenario/docker-compose.yaml"
+}
