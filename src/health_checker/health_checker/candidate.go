@@ -137,9 +137,10 @@ func (r *CandidateRole) waitAndProcessResults(voteCollection *sync.WaitGroup, re
 				return
 			}
 			if vote.ack {
+				prevLeader := r.hc.leaderId.Load()
 				r.hc.emitEvent(Event{
 					eventType:         WaitCoordinatorEv,
-					prevLeader:        r.hc.leaderId.Load(),
+					prevLeader:        prevLeader,
 					expectedNewLeader: vote.leaderProposal,
 				})
 				return

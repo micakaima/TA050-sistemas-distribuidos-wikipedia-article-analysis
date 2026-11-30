@@ -45,7 +45,7 @@ type HealthCheckerConfig struct {
 	ElectionTimeoutSec        int
 	HeartBeatPort             string
 	HeartbeatIntervalSec      int
-	HeartbeatTimeoutSec       int
+	HeartbeatTimeoutMs        int
 	MaxMissedHeartbeats       int
 	CoordinatorTimeout        int
 	BaseLeaderDeadTimeout     int
@@ -303,6 +303,7 @@ func (hc *HealthChecker) broadcastCoordinator() {
 	for id, peerConn := range connsToNotify {
 		if err := hc.writeCoordinatorWithReconnect(peerConn, id); err != nil {
 			slog.Debug("Could not reach peer for Coordinator Message", "err", err)
+			continue
 		}
 		slog.Info(fmt.Sprintf("Sent Coordinator Message to: ID=%d", id))
 	}

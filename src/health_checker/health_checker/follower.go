@@ -97,7 +97,7 @@ func (r *FollowerRole) onPing() {
 }
 
 func (r *FollowerRole) randomMonitorTimeout() time.Duration {
-	return time.Duration(r.hc.config.BaseLeaderDeadTimeout)*time.Second + time.Duration(rand.IntN(2000))*time.Millisecond
+	return time.Duration(r.hc.config.BaseLeaderDeadTimeout)*time.Millisecond + time.Duration(rand.IntN(2000))*time.Millisecond
 }
 
 func resetTimer(timer *time.Timer, newDuration time.Duration) {

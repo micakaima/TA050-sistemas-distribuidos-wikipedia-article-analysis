@@ -42,7 +42,7 @@ func NewHeartbeatSender(config HealthCheckerConfig, targetHosts []string, onNode
 		targetHosts:         targetHosts,
 		heartbeatPort:       config.HeartBeatPort,
 		heartbeatInterval:   config.HeartbeatIntervalSec,
-		heartbeatTimeout:    config.HeartbeatTimeoutSec,
+		heartbeatTimeout:    config.HeartbeatTimeoutMs,
 		maxMissedHeartbeats: config.MaxMissedHeartbeats,
 		onNodeDead:          onNodeDead,
 		showHeartbeatLogs:   config.ShowHeartbeatLogs,
@@ -132,7 +132,7 @@ func (s *HeartbeatSender) sendSingleHeartbeat(target Target, nodeName string) er
 	if err := external.SendPacketUDP(heartbeatPkt, target.conn, target.addr); err != nil {
 		return err
 	}
-	recvPkt, remoteAddr, err := external.ReadUDPPacketWithDeadline(target.conn, time.Duration(s.heartbeatTimeout)*time.Second)
+	recvPkt, remoteAddr, err := external.ReadUDPPacketWithDeadline(target.conn, time.Duration(s.heartbeatTimeout)*time.Millisecond)
 	if err != nil {
 		return err
 	}

@@ -15,7 +15,7 @@ def load_config(config_path=CONFIG_PATH):
     return flatten_dict(data)
 
 def load_containers(config):
-    containers = config["containers"]
+    containers = config["kill"]
     return [str(name).strip() for name in containers if str(name).strip()]
 
 def kill_one(container, signal):
@@ -36,7 +36,7 @@ def kill_one(container, signal):
 def main():
     config = load_config()
     parser = argparse.ArgumentParser(description="Mata en simultaneo contenedores especificados")
-    parser.add_argument("--signal", default=config["signal"], help="Señal a enviar (por defecto: TERM)")
+    parser.add_argument("--signal", default=config["signal"], help="Señal a enviar (por defecto: KILL)")
     args = parser.parse_args()
 
     try:

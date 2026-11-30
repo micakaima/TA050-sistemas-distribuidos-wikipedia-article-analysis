@@ -95,7 +95,7 @@ func (r *WaitingCoordinatorRole) coordinatorCameEarly() bool {
 	if currentLeader == -1 || r.expectedLeader == -1 {
 		return false
 	}
-	return r.prevLeader != currentLeader || currentLeader >= r.expectedLeader
+	return r.prevLeader != currentLeader && currentLeader >= r.expectedLeader
 }
 
 func (r *WaitingCoordinatorRole) randomElectionIdleTime() time.Duration {
