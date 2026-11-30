@@ -32,23 +32,55 @@ type ClientConfig struct {
 	ConnectionAttemptsDelayMs int
 	// SessionAttempts es cuántas veces se reinicia la sesión completa si se corta la conexión.
 	SessionAttempts int
+	// MaxRetryDelayMs acota el backoff exponencial que parte de ConnectionAttemptsDelayMs.
+	MaxRetryDelayMs int
 }
 
 type Client struct {
-	connMu  sync.Mutex
-	conn    net.Conn
-	running atomic.Bool
-	config  ClientConfig
+	connMu   sync.Mutex
+	conn     net.Conn
+	running  atomic.Bool
+	stopCh   chan struct{}
+	stopOnce sync.Once
+	config   ClientConfig
 }
 
 func NewClient(config ClientConfig) (*Client, error) {
-	client := &Client{config: config}
+	client := &Client{config: config, stopCh: make(chan struct{})}
 	client.running.Store(true)
 	return client, nil
 }
 
-func obtainGateway(config ClientConfig) (string, string, error) {
-	loadBalancerConn, err := connectTo(config.LoadBalancerHost, config.LoadBalancerPort, config.ConnectionAttempts, config.ConnectionAttemptsDelayMs)
+// stop detiene el cliente: corta la conexión en curso y cualquier espera entre reintentos.
+func (client *Client) stop() {
+	client.stopOnce.Do(func() {
+		client.running.Store(false)
+		close(client.stopCh)
+		client.closeConn()
+	})
+}
+
+// wait espera d o hasta que se detenga el cliente; devuelve false si se detuvo.
+func (client *Client) wait(d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-client.stopCh:
+		return false
+	}
+}
+
+func (client *Client) retryDelay(retry int) time.Duration {
+	base := time.Duration(client.config.ConnectionAttemptsDelayMs) * time.Millisecond
+	maxDelay := time.Duration(client.config.MaxRetryDelayMs) * time.Millisecond
+	return backoffDelay(base, maxDelay, retry)
+}
+
+func (client *Client) obtainGateway() (string, string, error) {
+	config := client.config
+	loadBalancerConn, err := client.connectTo(config.LoadBalancerHost, config.LoadBalancerPort)
 	if err != nil {
 		return "", "", err
 	}
@@ -64,21 +96,24 @@ func obtainGateway(config ClientConfig) (string, string, error) {
 	return serverHost, serverPortStr, nil
 }
 
-func connectTo(host, port string, connectionAttempts int, connectionAttemptsDelayMs int) (net.Conn, error) {
+func (client *Client) connectTo(host, port string) (net.Conn, error) {
+	attempts := max(client.config.ConnectionAttempts, 1)
 	var err error
-	var conn net.Conn
-
-	for range connectionAttempts {
-		conn, err = net.Dial("tcp", host+":"+port)
-		if err != nil {
-			slog.Warn(fmt.Sprintf("Retrying connection to %s...", host))
-			time.Sleep(time.Duration(connectionAttemptsDelayMs) * time.Millisecond)
-			continue
+	for attempt := 1; attempt <= attempts; attempt++ {
+		var conn net.Conn
+		if conn, err = net.Dial("tcp", host+":"+port); err == nil {
+			return conn, nil
 		}
-		break
+		if attempt == attempts {
+			break
+		}
+		delay := client.retryDelay(attempt)
+		slog.Warn(fmt.Sprintf("Retrying connection to %s...", host), "attempt", attempt, "delay", delay)
+		if !client.wait(delay) {
+			break
+		}
 	}
-
-	return conn, err
+	return nil, err
 }
 
 func expectMsgType(conn net.Conn, expectedMsgCode external.ExternalMsgCode) error {
@@ -109,7 +144,11 @@ func (client *Client) Run() error {
 		}
 		slog.Warn("[CLIENT] Session lost", "attempt", attempt, "max_attempts", attempts, "err", err)
 		if attempt < attempts {
-			time.Sleep(time.Duration(client.config.ConnectionAttemptsDelayMs) * time.Millisecond)
+			delay := client.retryDelay(attempt)
+			slog.Info("[CLIENT] Waiting before restarting the session", "delay", delay)
+			if !client.wait(delay) {
+				return nil
+			}
 			slog.Info("[CLIENT] Restarting from scratch as a new client")
 		}
 	}
@@ -117,11 +156,11 @@ func (client *Client) Run() error {
 }
 
 func (client *Client) runSession() error {
-	serverHost, serverPort, err := obtainGateway(client.config)
+	serverHost, serverPort, err := client.obtainGateway()
 	if err != nil {
 		return fmt.Errorf("obtaining gateway: %w", err)
 	}
-	conn, err := connectTo(serverHost, serverPort, client.config.ConnectionAttempts, client.config.ConnectionAttemptsDelayMs)
+	conn, err := client.connectTo(serverHost, serverPort)
 	if err != nil {
 		return fmt.Errorf("connecting to %s: %w", serverHost, err)
 	}
@@ -164,8 +203,7 @@ func (client *Client) handleSignals(done chan struct{}) {
 		select {
 		case <-signals:
 			slog.Info("SIGTERM signal received")
-			client.running.Store(false)
-			client.closeConn()
+			client.stop()
 		case <-done:
 			return
 		}

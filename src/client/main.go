@@ -9,7 +9,10 @@ import (
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/client/client"
 )
 
-const defaultSessionAttempts = 5
+const (
+	defaultSessionAttempts = 5
+	defaultMaxRetryDelayMs = 16000
+)
 
 func loadConfig() (client.ClientConfig, error) {
 	loadBalancerHost := os.Getenv("LOAD_BALANCER_HOST")
@@ -56,8 +59,17 @@ func loadConfig() (client.ClientConfig, error) {
 		}
 	}
 
+	// Opcional: tope del backoff exponencial entre reintentos.
+	maxRetryDelayMs := defaultMaxRetryDelayMs
+	if value := os.Getenv("MAX_RETRY_DELAY_MS"); value != "" {
+		if maxRetryDelayMs, err = strconv.Atoi(value); err != nil {
+			return client.ClientConfig{}, fmt.Errorf(client.ConfigSetupError, "MAX_RETRY_DELAY_MS")
+		}
+	}
+
 	return client.ClientConfig{
 		SessionAttempts:           sessionAttempts,
+		MaxRetryDelayMs:           maxRetryDelayMs,
 		LoadBalancerHost:          loadBalancerHost,
 		LoadBalancerPort:          loadBalancerPort,
 		InputDir:                  inputDir,
