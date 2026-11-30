@@ -113,7 +113,9 @@ func (s *HeartbeatSender) sendHeartbeatsLoop(target Target, nodeName string) {
 			}
 			if missedHeartbeats >= s.maxMissedHeartbeats || target.addr == nil {
 				slog.Info(fmt.Sprintf("Detected Unresponsive Node: %s", nodeName))
-				delete(s.targetsConn, nodeName)
+				utils.WithLock(&s.mutex, func() {
+					delete(s.targetsConn, nodeName)
+				})
 				s.onNodeDead(nodeName)
 				return
 			}
@@ -155,7 +157,9 @@ func (s *HeartbeatSender) restartHeartbeatsFor(targetHost string) error {
 	if err != nil {
 		return err
 	}
-	s.targetsConn[targetHost] = target
+	utils.WithLock(&s.mutex, func() {
+		s.targetsConn[targetHost] = target
+	})
 	utils.SpawnWithWG(&s.wg, func() {
 		s.sendHeartbeatsLoop(target, targetHost)
 	})
@@ -185,7 +189,7 @@ func (s *HeartbeatSender) connectToTargetUDP(targetName string) (Target, error) 
 	}
 	addr, err := s.resolveAddr(targetName)
 	if err != nil {
-		slog.Warn(fmt.Sprintf("Could not connect to target UDP: %s. Will retry later", targetName))
+		slog.Debug(fmt.Sprintf("Could not connect to target UDP: %s. Will retry later", targetName))
 		addr = nil
 	}
 	return Target{

@@ -95,10 +95,10 @@ func loadConfig() (checker.HealthCheckerConfig, error) {
 	showHeartbeatLogs := showHeartbeatLogsStr == "True"
 
 	nodes := os.Getenv("MONITORED_NODES")
-	if nodes == "" {
-		return checker.HealthCheckerConfig{}, fmt.Errorf(errors.ConfigSetupError, "MONITORED_NODES")
+	rawMonitoredNodes := []string{}
+	if nodes != "" {
+		rawMonitoredNodes = strings.Split(nodes, ",")
 	}
-	rawMonitoredNodes := strings.Split(nodes, ",")
 	monitoredNodes := make([]string, 0, len(rawMonitoredNodes))
 	for _, node := range rawMonitoredNodes {
 		node = strings.TrimSpace(node)

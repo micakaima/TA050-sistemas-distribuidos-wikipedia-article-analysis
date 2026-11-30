@@ -3,8 +3,11 @@ package utils
 import (
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"hash/fnv"
+	"io"
+	"net"
 	"sync"
 )
 
@@ -30,6 +33,18 @@ func WithLockAndReturn[T any](lock *sync.Mutex, fn func() T) T {
 	lock.Lock()
 	defer lock.Unlock()
 	return fn()
+}
+
+func IsTimeout(err error) bool {
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
+func IsBrokenConn(err error) bool {
+	if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	return false
 }
 
 func GenerateRoutingKey(prefix string, id int) string {

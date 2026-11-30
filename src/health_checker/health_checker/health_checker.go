@@ -265,7 +265,7 @@ func (hc *HealthChecker) handleIncomingElection(conn net.Conn) {
 func (hc *HealthChecker) handleIncomingCoordinator(conn net.Conn) {
 	newLeader, err := external.ReadCoordinator(conn)
 	if err != nil {
-		slog.Debug("While reading Election message", "err", err)
+		slog.Debug("While reading Coordinator message", "err", err)
 		return
 	}
 	slog.Info(fmt.Sprintf("Received Coordinator Message. New leader: %d", newLeader))
