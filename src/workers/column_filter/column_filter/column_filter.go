@@ -1,6 +1,7 @@
 package column_filter
 
 import (
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -64,7 +65,7 @@ func New(config Config) (*ColumnFilterWorker, error) {
 		outputExchangeQ1ToQ2.Close()
 		return nil, err
 	}
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(getNodeName(config.Id), config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		inputExchange.Close()
 		outputExchangeQ1ToQ2.Close()
@@ -236,4 +237,8 @@ func (w *ColumnFilterWorker) eofTargets(uint64) []pipeline.Target {
 		targets = append(targets, pipeline.Target{Exchange: w.outputExchangeQ3ToQ5, Key: utils.GenerateRoutingKey(w.vocabularyExtractorPrefix, n)})
 	}
 	return targets
+}
+
+func getNodeName(id int) string {
+	return fmt.Sprintf("column_filter_%d", id)
 }

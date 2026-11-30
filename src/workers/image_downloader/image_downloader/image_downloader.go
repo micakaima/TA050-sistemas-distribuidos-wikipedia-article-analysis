@@ -1,6 +1,7 @@
 package image_downloader
 
 import (
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -62,7 +63,7 @@ func New(config Config) (*ImageDownloaderWorker, error) {
 		return nil, err
 	}
 
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(getNodeName(config.Id), config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		inputExchange.Close()
 		outputExchange.Close()
@@ -178,4 +179,8 @@ func (w *ImageDownloaderWorker) q2Target(clientID uint64) pipeline.Target {
 
 func (w *ImageDownloaderWorker) eofTargets(clientID uint64) []pipeline.Target {
 	return []pipeline.Target{w.q2Target(clientID)}
+}
+
+func getNodeName(id int) string {
+	return fmt.Sprintf("image_downloader_%d", id)
 }

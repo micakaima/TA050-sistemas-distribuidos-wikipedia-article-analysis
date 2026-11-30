@@ -5,6 +5,7 @@ import time, os
 import random
 from update_docker_compose import flatten_dict
 from kill_containers import kill_one
+from datetime import datetime
 
 CONFIG_PATH="./scripts/configs/chaos_monkey_config.json"
 
@@ -71,9 +72,9 @@ def main():
             target = random.choice(kill_containers)
             name, ok, msg = kill_one(target, signal)
             if ok:
-                print(f"[CHAOS MONKEY] Killed Container: {name}")
+                print(f"[CHAOS MONKEY] {datetime.now()} Killed Container: {name}")
             else:
-                print(f"[CHAOS MONKEY] Failed to Kill: {name} - {msg}")
+                print(f"[CHAOS MONKEY] {datetime.now()} Failed to Kill: {name} - {msg}")
             time.sleep(interval)
     except KeyboardInterrupt:
         print("[CHAOS MONKEY] Stopping the Kill... (for now)")

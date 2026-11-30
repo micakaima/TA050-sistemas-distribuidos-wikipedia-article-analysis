@@ -1,6 +1,7 @@
 package aboveaveragefilter
 
 import (
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -70,7 +71,7 @@ func New(config AboveAverageFilterConfig) (*AboveAverageFilterWorker, error) {
 		return nil, err
 	}
 
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(getNodeName(config.Id), config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		dataInputExchange.Close()
 		averageInputExchange.Close()
@@ -235,4 +236,8 @@ func (w *AboveAverageFilterWorker) q5Target(clientID uint64) pipeline.Target {
 
 func (w *AboveAverageFilterWorker) eofTargets(clientID uint64) []pipeline.Target {
 	return []pipeline.Target{w.q5Target(clientID)}
+}
+
+func getNodeName(id int) string {
+	return fmt.Sprintf("above_average_filter_%d", id)
 }

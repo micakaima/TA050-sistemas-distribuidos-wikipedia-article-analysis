@@ -1,6 +1,7 @@
 package yearsplitter
 
 import (
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -70,7 +71,7 @@ func New(config YearSplitterConfig) (*YearSplitterWorker, error) {
 		return nil, err
 	}
 
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(getNodeName(config.Id), config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		inputExchange.Close()
 		outputExchangeOld.Close()
@@ -229,4 +230,8 @@ func (w *YearSplitterWorker) eofTargets(clientID uint64) []pipeline.Target {
 		targets = append(targets, w.aboveAverageTarget(n))
 	}
 	return targets
+}
+
+func getNodeName(id int) string {
+	return fmt.Sprintf("year_splitter_%d", id)
 }

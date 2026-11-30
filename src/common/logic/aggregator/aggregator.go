@@ -23,6 +23,7 @@ type Config[T generic.SerializableMessage] struct {
 	MomHost             string
 	MomPort             int
 	InputExchangePrefix string
+	NodeName            string
 	QueryCode           qresults.QueryResultCode
 	ExpectedMsgCode     messages.InnerMsgCode
 	ExpectedEOFs        int // réplicas del productor de la query
@@ -60,7 +61,7 @@ func New[T generic.SerializableMessage](config Config[T]) (*Aggregator[T], error
 		return nil, err
 	}
 
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(config.NodeName, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		inputExchange.Close()
 		outputExchange.Close()

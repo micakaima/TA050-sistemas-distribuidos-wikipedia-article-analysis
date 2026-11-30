@@ -38,7 +38,8 @@ func (r *FollowerRole) Start() {
 	if r.leaderId == int32(r.hc.config.Id) {
 		return
 	}
-	responder, err := NewHeartbeatResponder(r.hc.config.Id, r.hc.config.HeartBeatPort, r.hc.config.ShowHeartbeatLogs, r.onPing)
+	responderName := fmt.Sprintf("%s_%d", r.hc.config.HealthCheckerPrefix, r.hc.config.Id)
+	responder, err := NewHeartbeatResponder(responderName, r.hc.config.HeartBeatPort, r.hc.config.ShowHeartbeatLogs, r.onPing)
 	if err != nil {
 		slog.Debug("While creating Health Responder", "err", err)
 		return

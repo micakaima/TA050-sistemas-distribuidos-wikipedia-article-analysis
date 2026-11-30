@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"strconv"
@@ -60,6 +61,8 @@ func loadConfig() (aggregator.Config[*qresults.ImageArticle], error) {
 	}
 	showHeartbeatLogs := showHeartbeatLogsStr == "True"
 
+	nodeName := fmt.Sprintf("q2_aggregator_%d", id)
+
 	persistenceConfig, err := nodeconfig.LoadPersistence()
 	if err != nil {
 		return aggregator.Config[*qresults.ImageArticle]{}, err
@@ -71,6 +74,7 @@ func loadConfig() (aggregator.Config[*qresults.ImageArticle], error) {
 		MomHost:             momHost,
 		MomPort:             momPort,
 		InputExchangePrefix: inputExchangePrefix,
+		NodeName:            nodeName,
 		Stage:               utils.Q2AggregatorStage,
 		UpstreamStage:       utils.ImageDownloaderStage,
 		QueryCode:           qresults.Q2Code,

@@ -1,6 +1,7 @@
 package english_filter
 
 import (
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -52,7 +53,7 @@ func New(config Config) (*EnglishFilterWorker, error) {
 		inputExchange.Close()
 		return nil, err
 	}
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(getNodeName(config.Id), config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		inputExchange.Close()
 		outputExchange.Close()
@@ -149,4 +150,8 @@ func (w *EnglishFilterWorker) q1Target(clientID uint64) pipeline.Target {
 
 func (w *EnglishFilterWorker) eofTargets(clientID uint64) []pipeline.Target {
 	return []pipeline.Target{w.q1Target(clientID)}
+}
+
+func getNodeName(id int) string {
+	return fmt.Sprintf("english_filter_%d", id)
 }

@@ -21,7 +21,8 @@ type Target struct {
 // HeartbeatSender encapsula la logica del envio periodico de Heartbeats a los nodos monitoreados
 // especificados. Estos Heartbeats se envian a traves de conexiones UDP.
 type HeartbeatSender struct {
-	id                  int
+	name                string
+	healthCheckerPrefix string
 	targetHosts         []string
 	targetsConn         map[string]Target
 	onNodeDead          func(nodeName string)
@@ -37,8 +38,10 @@ type HeartbeatSender struct {
 }
 
 func NewHeartbeatSender(config HealthCheckerConfig, targetHosts []string, onNodeDead func(nodeName string)) *HeartbeatSender {
+	senderName := fmt.Sprintf("%s_%d", config.HealthCheckerPrefix, config.Id)
 	return &HeartbeatSender{
-		id:                  config.Id,
+		name:                senderName,
+		healthCheckerPrefix: config.HealthCheckerPrefix,
 		targetHosts:         targetHosts,
 		heartbeatPort:       config.HeartBeatPort,
 		heartbeatInterval:   config.HeartbeatIntervalSec,
@@ -111,13 +114,13 @@ func (s *HeartbeatSender) sendHeartbeatsLoop(target Target, nodeName string) {
 			if !s.running.Load() {
 				return
 			}
-			if err := s.attemptHeartbeat(target, nodeName); err != nil {
+			if nodeRevived := s.raiseNodeIfDead(missedHeartbeats, s.maxMissedHeartbeats, nodeName, target.addr); nodeRevived {
+				return
+			}
+			if err := s.sendSingleHeartbeat(target, nodeName); err != nil {
 				missedHeartbeats++
 				slog.Info(fmt.Sprintf("Missed %d heartbeats from: %s", missedHeartbeats, nodeName))
-				if missedHeartbeats >= s.maxMissedHeartbeats {
-					slog.Info(fmt.Sprintf("Detected Unresponsive Node: %s", nodeName))
-					s.closeTarget(nodeName)
-					s.onNodeDead(nodeName)
+				if nodeRevived := s.raiseNodeIfDead(missedHeartbeats, s.maxMissedHeartbeats, nodeName, target.addr); nodeRevived {
 					return
 				}
 				continue
@@ -127,17 +130,27 @@ func (s *HeartbeatSender) sendHeartbeatsLoop(target Target, nodeName string) {
 	}
 }
 
-func (s *HeartbeatSender) attemptHeartbeat(target Target, nodeName string) error {
-	addr := s.refreshTargetAddr(nodeName, target.conn)
-	if addr == nil {
-		return errors.New("Unresolved target address")
+func (s *HeartbeatSender) raiseNodeIfDead(missedHeartbeats int, maxMissed int, nodeName string, addr *net.UDPAddr) bool {
+	if s.nodeIsDead(missedHeartbeats, maxMissed, addr) {
+		slog.Info(fmt.Sprintf("Detected Unresponsive Node: %s", nodeName))
+		utils.WithLock(&s.mutex, func() {
+			delete(s.targetsConn, nodeName)
+		})
+		s.onNodeDead(nodeName)
+		return true
 	}
-	target.addr = addr
-	return s.sendSingleHeartbeat(target, nodeName)
+	return false
+}
+
+func (s *HeartbeatSender) nodeIsDead(missedHeartbeats int, maxMissed int, addr *net.UDPAddr) bool {
+	if addr == nil {
+		return true
+	}
+	return missedHeartbeats >= maxMissed
 }
 
 func (s *HeartbeatSender) sendSingleHeartbeat(target Target, nodeName string) error {
-	heartbeatPkt := external.NewPacketUDP(uint32(s.id), external.Heartbeat)
+	heartbeatPkt := external.NewPacketUDP(s.name, external.Heartbeat)
 	if err := external.SendPacketUDP(heartbeatPkt, target.conn, target.addr); err != nil {
 		return err
 	}
@@ -145,7 +158,8 @@ func (s *HeartbeatSender) sendSingleHeartbeat(target Target, nodeName string) er
 	if err != nil {
 		return err
 	}
-	if !(remoteAddr.IP.Equal(target.addr.IP) && remoteAddr.Port == target.addr.Port) {
+	if !(remoteAddr.IP.Equal(target.addr.IP) && remoteAddr.Port == target.addr.Port) || !(recvPkt.SenderName == nodeName) {
+		s.refreshAllTargetsAddr()
 		return errors.New("Unexpected repliant")
 	}
 	if recvPkt.MsgCode != external.Ack {
@@ -193,6 +207,22 @@ func (s *HeartbeatSender) refreshTargetAddr(targetHost string, currentConn *net.
 		}
 	})
 	return addr
+}
+
+func (s *HeartbeatSender) refreshAllTargetsAddr() {
+	utils.WithLock(&s.mutex, func() {
+		for _, host := range s.targetHosts {
+			addr, err := s.resolveAddr(host)
+			if err != nil || addr == nil {
+				continue
+			}
+			t, ok := s.targetsConn[host]
+			if ok {
+				t.addr = addr
+				s.targetsConn[host] = t
+			}
+		}
+	})
 }
 
 func (s *HeartbeatSender) resolveAddr(hostname string) (*net.UDPAddr, error) {

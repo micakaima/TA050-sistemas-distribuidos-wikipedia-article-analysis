@@ -1,6 +1,7 @@
 package year_filter
 
 import (
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -69,7 +70,7 @@ func New(config Config) (*YearFilterWorker, error) {
 		return nil, err
 	}
 
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(getNodeName(config.Id), config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		inputExchange.Close()
 		outputExchangeEnglish.Close()
@@ -215,4 +216,8 @@ func (w *YearFilterWorker) eofTargets(uint64) []pipeline.Target {
 		targets = append(targets, pipeline.Target{Exchange: w.outputExchangeBio, Key: utils.GenerateRoutingKey(w.bioFilterPrefix, n)})
 	}
 	return targets
+}
+
+func getNodeName(id int) string {
+	return fmt.Sprintf("year_filter_%d", id)
 }

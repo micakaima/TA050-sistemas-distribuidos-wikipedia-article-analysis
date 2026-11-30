@@ -1,6 +1,7 @@
 package oldarticlesaverager
 
 import (
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -53,7 +54,7 @@ func New(config OldArticlesAveragerConfig) (*OldArticlesAveragerWorker, error) {
 		return nil, err
 	}
 
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(getNodeName(config.Id), config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		inputExchange.Close()
 		outputExchange.Close()
@@ -182,4 +183,8 @@ func (w *OldArticlesAveragerWorker) eofTargets(uint64) []pipeline.Target {
 		targets = append(targets, pipeline.Target{Exchange: w.outputExchange, Key: utils.GenerateRoutingKey(w.aboveAverageFilterPrefix, n)})
 	}
 	return targets
+}
+
+func getNodeName(id int) string {
+	return fmt.Sprintf("old_articles_averager_%d", id)
 }

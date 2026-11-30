@@ -17,7 +17,7 @@ import (
 // Sirve tanto para utilizarse dentro los nodos monitoreados, como para los nodos peer del cluster
 // de Health Checkers.
 type HeartbeatResponder struct {
-	id                int
+	name              string
 	addr              *net.UDPAddr
 	conn              *net.UDPConn
 	onPing            func()
@@ -28,13 +28,13 @@ type HeartbeatResponder struct {
 	showHeartbeatLogs bool
 }
 
-func NewHeartbeatResponder(id int, heartbeatPort string, showHeartbeatLogs bool, onPing func()) (*HeartbeatResponder, error) {
+func NewHeartbeatResponder(name string, heartbeatPort string, showHeartbeatLogs bool, onPing func()) (*HeartbeatResponder, error) {
 	addr, err := net.ResolveUDPAddr("udp", ":"+heartbeatPort)
 	if err != nil {
 		return nil, err
 	}
 	return &HeartbeatResponder{
-		id:                id,
+		name:              name,
 		addr:              addr,
 		onPing:            onPing,
 		done:              make(chan struct{}),
@@ -98,13 +98,13 @@ func (r *HeartbeatResponder) listenHeartbeatsLoop() {
 		}
 		r.onPing()
 
-		ackPkt := external.NewPacketUDP(uint32(r.id), external.Ack)
+		ackPkt := external.NewPacketUDP(r.name, external.Ack)
 		if err := external.SendPacketUDP(ackPkt, r.conn, remoteAddr); err != nil {
 			slog.Debug("While sending Heartbeat Ack message")
 			continue
 		}
 		if r.showHeartbeatLogs {
-			slog.Info(fmt.Sprintf("Responded Ack to Heartbeat from: ID=%d", pkt.SenderID))
+			slog.Info(fmt.Sprintf("Responded Ack to Heartbeat from: %s", pkt.SenderName))
 		}
 	}
 }

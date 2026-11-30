@@ -272,31 +272,6 @@ func (hc *HealthChecker) handleIncomingCoordinator(conn net.Conn) {
 	hc.signalNewLeader(int32(newLeader))
 }
 
-// Funcion auxiliar para enviar mensaje Coordinator a traves de una conn, a otro candidato.
-// Si falla la escritura, intenta reconectarse una vez al candidato, ante la posibilidad de que
-// la conexion haya quedado rota si el candidato se cayo previamente.
-func (hc *HealthChecker) writeCoordinatorWithReconnect(conn net.Conn, candidate int) error {
-	err := external.WriteCoordinator(conn, uint32(hc.config.Id))
-	if err == nil {
-		return nil
-	}
-	slog.Debug("While writing Coordinator message", "candidate", candidate, "err", err)
-	if !hc.running.Load() {
-		return nil
-	}
-
-	newConn, err := hc.tryReconnectToPeer(candidate)
-	if err != nil {
-		slog.Debug("Could not reconnect to candidate", "candidate", candidate, "err", err)
-		return err
-	}
-	if err := external.WriteCoordinator(newConn, uint32(hc.config.Id)); err != nil {
-		slog.Debug("While writing Coordinator message after reconnect", "candidate", candidate, "err", err)
-		return err
-	}
-	return nil
-}
-
 // Envia mensajes Coordinator a todos los nodos, postulandose a si mismo.
 func (hc *HealthChecker) broadcastCoordinator() {
 	connsToNotify := hc.peerRegistry.GetAllOutgoingTCPConns()

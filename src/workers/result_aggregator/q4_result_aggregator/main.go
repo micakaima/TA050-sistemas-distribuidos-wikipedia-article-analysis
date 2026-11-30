@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"strconv"
@@ -60,6 +61,8 @@ func loadConfig() (aggregator.Config[*qresults.WordFrequency], error) {
 	}
 	showHeartbeatLogs := showHeartbeatLogsStr == "True"
 
+	nodeName := fmt.Sprintf("q4_aggregator_%d", id)
+
 	persistenceConfig, err := nodeconfig.LoadPersistence()
 	if err != nil {
 		return aggregator.Config[*qresults.WordFrequency]{}, err
@@ -71,6 +74,7 @@ func loadConfig() (aggregator.Config[*qresults.WordFrequency], error) {
 		MomHost:             momHost,
 		MomPort:             momPort,
 		InputExchangePrefix: inputExchangePrefix,
+		NodeName:            nodeName,
 		Stage:               utils.Q4AggregatorStage,
 		UpstreamStage:       utils.PartialTopAggregatorStage,
 		QueryCode:           qresults.Q4Code,

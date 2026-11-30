@@ -3,7 +3,6 @@ package election
 import (
 	"fmt"
 	"log/slog"
-	"net"
 	"sync"
 	"time"
 
@@ -78,7 +77,7 @@ func (r *CandidateRole) collectVote(candidate int, resultsCh chan Vote) {
 	if !ok || conn == nil {
 		return
 	}
-	connUpdated, err := r.writeElectionWithReconnect(conn, candidate)
+	connUpdated, err := r.hc.writeElectionWithReconnect(conn, candidate)
 	if err != nil {
 		if r.isStopped() {
 			return
@@ -94,7 +93,7 @@ func (r *CandidateRole) collectVote(candidate int, resultsCh chan Vote) {
 	}
 	slog.Info(fmt.Sprintf("Sent Election Message to: ID=%d", candidate))
 
-	msgType, err := r.readMsgCodeWithReconnect(conn, time.Duration(r.hc.config.ElectionTimeoutSec)*time.Second, candidate)
+	msgType, err := r.hc.readMsgCodeWithReconnect(conn, time.Duration(r.hc.config.ElectionTimeoutSec)*time.Second, candidate)
 	if err != nil {
 		if r.isStopped() {
 			return
@@ -151,56 +150,56 @@ func (r *CandidateRole) waitAndProcessResults(voteCollection *sync.WaitGroup, re
 // Funcion auxiliar para enviar mensaje Election a traves de una conn, a otro candidato.
 // Si falla la escritura, intenta reconectarse una vez al candidato, ante la posibilidad de que
 // la conexion haya quedado rota si el candidato se cayo previamente.
-func (r *CandidateRole) writeElectionWithReconnect(conn net.Conn, candidate int) (bool, error) {
-	err := external.WriteElection(conn, uint32(r.hc.config.Id))
-	if err == nil {
-		return false, nil
-	}
-	slog.Debug("While writing Election message", "candidate", candidate, "err", err)
-	if r.isStopped() {
-		return false, nil
-	}
+// func (r *CandidateRole) writeElectionWithReconnect(conn net.Conn, candidate int) (bool, error) {
+// 	err := external.WriteElection(conn, uint32(r.hc.config.Id))
+// 	if err == nil {
+// 		return false, nil
+// 	}
+// 	slog.Debug("While writing Election message", "candidate", candidate, "err", err)
+// 	if r.isStopped() {
+// 		return false, nil
+// 	}
 
-	newConn, err := r.hc.tryReconnectToPeer(candidate)
-	if err != nil {
-		slog.Debug("Could not reconnect to candidate", "candidate", candidate, "err", err)
-		return false, err
-	}
-	if err := external.WriteElection(newConn, uint32(r.hc.config.Id)); err != nil {
-		slog.Debug("While writing Election message after reconnect", "candidate", candidate, "err", err)
-		return true, err
-	}
-	return true, nil
-}
+// 	newConn, err := r.hc.tryReconnectToPeer(candidate)
+// 	if err != nil {
+// 		slog.Debug("Could not reconnect to candidate", "candidate", candidate, "err", err)
+// 		return false, err
+// 	}
+// 	if err := external.WriteElection(newConn, uint32(r.hc.config.Id)); err != nil {
+// 		slog.Debug("While writing Election message after reconnect", "candidate", candidate, "err", err)
+// 		return true, err
+// 	}
+// 	return true, nil
+// }
 
 // Funcion auxiliar para recibir un mensaje MsgCode a traves de una conn, desde otro candidato.
 // Si falla la lectura, intenta reconectarse una vez al candidato, ante la posibilidad de que
 // la conexion haya quedado rota si el candidato se cayo previamente.
-func (r *CandidateRole) readMsgCodeWithReconnect(conn net.Conn, timeout time.Duration, candidate int) (external.ExternalMsgCode, error) {
-	msgType, err := external.ReadMsgCodeWithDeadline(conn, timeout)
-	if err == nil {
-		return msgType, nil
-	}
-	slog.Debug("While reading vote", "candidate", candidate, "err", err)
-	if r.isStopped() {
-		return 0, err
-	}
-	if utils.IsTimeout(err) {
-		slog.Info(fmt.Sprintf("Timeout Election Message for: ID=%d", candidate))
-		return 0, err
-	}
-	if !utils.IsBrokenConn(err) {
-		slog.Info(fmt.Sprintf("Could not collect Vote from: ID=%d", candidate))
-		return 0, err
-	}
+// func (r *CandidateRole) readMsgCodeWithReconnect(conn net.Conn, timeout time.Duration, candidate int) (external.ExternalMsgCode, error) {
+// 	msgType, err := external.ReadMsgCodeWithDeadline(conn, timeout)
+// 	if err == nil {
+// 		return msgType, nil
+// 	}
+// 	slog.Debug("While reading vote", "candidate", candidate, "err", err)
+// 	if r.isStopped() {
+// 		return 0, err
+// 	}
+// 	if utils.IsTimeout(err) {
+// 		slog.Info(fmt.Sprintf("Timeout Election Message for: ID=%d", candidate))
+// 		return 0, err
+// 	}
+// 	if !utils.IsBrokenConn(err) {
+// 		slog.Info(fmt.Sprintf("Could not collect Vote from: ID=%d", candidate))
+// 		return 0, err
+// 	}
 
-	newConn, err := r.hc.tryReconnectToPeer(candidate)
-	if err != nil {
-		slog.Info(fmt.Sprintf("Could not collect Vote from: ID=%d", candidate))
-		return 0, err
-	}
-	return external.ReadMsgCodeWithDeadline(newConn, timeout)
-}
+// 	newConn, err := r.hc.tryReconnectToPeer(candidate)
+// 	if err != nil {
+// 		slog.Info(fmt.Sprintf("Could not collect Vote from: ID=%d", candidate))
+// 		return 0, err
+// 	}
+// 	return external.ReadMsgCodeWithDeadline(newConn, timeout)
+// }
 
 func (r *CandidateRole) Stop() {
 	close(r.stopCh)

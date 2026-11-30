@@ -1,6 +1,7 @@
 package bio_filter
 
 import (
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -53,7 +54,7 @@ func New(config Config) (*BioFilterWorker, error) {
 		inputExchange.Close()
 		return nil, err
 	}
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(getNodeName(config.Id), config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		inputExchange.Close()
 		outputExchange.Close()
@@ -165,4 +166,8 @@ func (w *BioFilterWorker) eofTargets(uint64) []pipeline.Target {
 		targets = append(targets, pipeline.Target{Exchange: w.outputExchange, Key: utils.GenerateRoutingKey(w.imageDownloaderPrefix, n)})
 	}
 	return targets
+}
+
+func getNodeName(id int) string {
+	return fmt.Sprintf("bio_filter_%d", id)
 }

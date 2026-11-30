@@ -1,6 +1,7 @@
 package partialtopaggregator
 
 import (
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -57,7 +58,7 @@ func New(config PartialTopAggregatorConfig) (*PartialTopAggregatorWorker, error)
 		return nil, err
 	}
 
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(getNodeName(config.Id), config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		inputExchange.Close()
 		outputExchange.Close()
@@ -204,4 +205,8 @@ func (w *PartialTopAggregatorWorker) q4Target(clientID uint64) pipeline.Target {
 
 func (w *PartialTopAggregatorWorker) eofTargets(clientID uint64) []pipeline.Target {
 	return []pipeline.Target{w.q4Target(clientID)}
+}
+
+func getNodeName(id int) string {
+	return fmt.Sprintf("partial_top_aggregator_%d", id)
 }

@@ -1,6 +1,7 @@
 package vocabularyextractor
 
 import (
+	"fmt"
 	"log/slog"
 	"maps"
 	"os"
@@ -84,7 +85,7 @@ func New(config VocabularyExtractorConfig) (*VocabularyExtractorWorker, error) {
 		return nil, err
 	}
 
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(getNodeName(config.Id), config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		inputExchange.Close()
 		outputExchangeQ3.Close()
@@ -311,4 +312,8 @@ func (w *VocabularyExtractorWorker) eofTargets(uint64) []pipeline.Target {
 		targets = append(targets, pipeline.Target{Exchange: w.outputExchangeQ5, Key: utils.GenerateRoutingKey(w.yearSplitterPrefix, n)})
 	}
 	return targets
+}
+
+func getNodeName(id int) string {
+	return fmt.Sprintf("vocabulary_extractor_%d", id)
 }

@@ -95,7 +95,7 @@ func NewGateway(config GatewayConfig) (*Gateway, error) {
 		return nil, err
 	}
 
-	heartbeatResponder, err := hc.NewHeartbeatResponder(config.Id, config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
+	heartbeatResponder, err := hc.NewHeartbeatResponder(getNodeName(config.Id), config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
 	if err != nil {
 		columnFilterExchange.Close()
 		outputExchange.Close()
@@ -441,4 +441,8 @@ func (gateway *Gateway) finishClient(clientState clientregistry.ClientState) {
 	if err := external.WriteEOF(clientState.Conn); err != nil {
 		slog.Debug("While writing EOF message", "client", clientState.ClientID, "err", err)
 	}
+}
+
+func getNodeName(id int) string {
+	return fmt.Sprintf("gateway_%d", id)
 }

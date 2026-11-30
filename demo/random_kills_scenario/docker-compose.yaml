@@ -73,6 +73,16 @@ services:
     - GATEWAY_PREFIX=gateway
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    volumes:
+    - ../../data/state/gateway_0:/app/state
   gateway_1:
     build:
       context: ../..
@@ -93,6 +103,16 @@ services:
     - GATEWAY_PREFIX=gateway
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    volumes:
+    - ../../data/state/gateway_1:/app/state
   load_balancer:
     build:
       context: ../..
@@ -149,14 +169,14 @@ services:
     - VOCABULARY_EXTRACTOR_PREFIX=raw_abstracts
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/column_filter_0:/app/state
   column_filter_1:
@@ -180,14 +200,14 @@ services:
     - VOCABULARY_EXTRACTOR_PREFIX=raw_abstracts
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/column_filter_1:/app/state
   vocabulary_extractor_0:
@@ -217,14 +237,14 @@ services:
     - COLUMN_FILTER_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/vocabulary_extractor_0:/app/state
   vocabulary_extractor_1:
@@ -254,14 +274,14 @@ services:
     - COLUMN_FILTER_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/vocabulary_extractor_1:/app/state
   shared_words_aggregator_0:
@@ -282,14 +302,14 @@ services:
     - VOCABULARY_EXTRACTOR_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/shared_words_aggregator_0:/app/state
   shared_words_aggregator_1:
@@ -310,14 +330,14 @@ services:
     - VOCABULARY_EXTRACTOR_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/shared_words_aggregator_1:/app/state
   year_splitter_0:
@@ -343,14 +363,14 @@ services:
     - VOCABULARY_EXTRACTOR_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/year_splitter_0:/app/state
   year_splitter_1:
@@ -376,14 +396,14 @@ services:
     - VOCABULARY_EXTRACTOR_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/year_splitter_1:/app/state
   old_articles_averager_0:
@@ -404,14 +424,14 @@ services:
     - MOM_PORT=5672
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/old_articles_averager_0:/app/state
   old_articles_averager_1:
@@ -432,14 +452,14 @@ services:
     - MOM_PORT=5672
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/old_articles_averager_1:/app/state
   above_average_filter_0:
@@ -463,14 +483,14 @@ services:
     - OLD_ARTICLES_AVERAGER_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/above_average_filter_0:/app/state
   above_average_filter_1:
@@ -494,14 +514,14 @@ services:
     - OLD_ARTICLES_AVERAGER_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/above_average_filter_1:/app/state
   year_filter_0:
@@ -527,14 +547,14 @@ services:
     - COLUMN_FILTER_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/year_filter_0:/app/state
   year_filter_1:
@@ -560,14 +580,14 @@ services:
     - COLUMN_FILTER_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/year_filter_1:/app/state
   english_filter_0:
@@ -588,14 +608,14 @@ services:
     - YEAR_FILTER_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/english_filter_0:/app/state
   english_filter_1:
@@ -616,14 +636,14 @@ services:
     - YEAR_FILTER_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/english_filter_1:/app/state
   bio_filter_0:
@@ -644,14 +664,14 @@ services:
     - YEAR_FILTER_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/bio_filter_0:/app/state
   bio_filter_1:
@@ -672,14 +692,14 @@ services:
     - YEAR_FILTER_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/bio_filter_1:/app/state
   image_downloader_0:
@@ -708,14 +728,14 @@ services:
     - STORAGE_DIR=/app/storage/image_downloader
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
   image_downloader_1:
     build:
       context: ../..
@@ -742,14 +762,14 @@ services:
     - STORAGE_DIR=/app/storage/image_downloader
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
   partial_top_aggregator_0:
     build:
       context: ../..
@@ -768,14 +788,14 @@ services:
     - VOCABULARY_EXTRACTOR_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/partial_top_aggregator_0:/app/state
   partial_top_aggregator_1:
@@ -796,14 +816,14 @@ services:
     - VOCABULARY_EXTRACTOR_AMOUNT=2
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/partial_top_aggregator_1:/app/state
   q1_aggregator_0:
@@ -823,14 +843,14 @@ services:
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
     - ENGLISH_FILTER_AMOUNT=2
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/q1_aggregator_0:/app/state
   q1_aggregator_1:
@@ -850,14 +870,14 @@ services:
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
     - ENGLISH_FILTER_AMOUNT=2
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/q1_aggregator_1:/app/state
   q2_aggregator_0:
@@ -877,14 +897,14 @@ services:
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
     - IMAGE_DOWNLOADER_AMOUNT=2
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/q2_aggregator_0:/app/state
   q2_aggregator_1:
@@ -904,14 +924,14 @@ services:
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
     - IMAGE_DOWNLOADER_AMOUNT=2
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/q2_aggregator_1:/app/state
   q3_aggregator_0:
@@ -931,14 +951,14 @@ services:
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
     - SHARED_WORDS_AGGREGATOR_AMOUNT=2
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/q3_aggregator_0:/app/state
   q3_aggregator_1:
@@ -958,14 +978,14 @@ services:
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
     - SHARED_WORDS_AGGREGATOR_AMOUNT=2
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/q3_aggregator_1:/app/state
   q4_aggregator_0:
@@ -985,14 +1005,14 @@ services:
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
     - PARTIAL_TOP_AGGREGATOR_AMOUNT=2
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/q4_aggregator_0:/app/state
   q4_aggregator_1:
@@ -1012,14 +1032,14 @@ services:
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
     - PARTIAL_TOP_AGGREGATOR_AMOUNT=2
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/q4_aggregator_1:/app/state
   q5_aggregator_0:
@@ -1039,14 +1059,14 @@ services:
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
     - ABOVE_AVERAGE_FILTER_AMOUNT=2
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/q5_aggregator_0:/app/state
   q5_aggregator_1:
@@ -1066,14 +1086,14 @@ services:
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
     - ABOVE_AVERAGE_FILTER_AMOUNT=2
-    - PREFETCH_COUNT=10
-    - COMMIT_BATCH_SIZE=10
-    - COMMIT_INTERVAL_MS=100
-    - FSYNC_ENABLED=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-False}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
-    - DUPLICATE_SEND_PROB=0
-    - TRACE_MESSAGES=False
     volumes:
     - ../../data/state/q5_aggregator_1:/app/state
   health_checker_0:
@@ -1083,7 +1103,7 @@ services:
     container_name: health_checker_0
     environment:
     - ID=0
-    - MONITORED_NODES=column_filter_0,column_filter_1,vocabulary_extractor_0,vocabulary_extractor_1,shared_words_aggregator_0,shared_words_aggregator_1,year_splitter_0,year_splitter_1,old_articles_averager_0,old_articles_averager_1,above_average_filter_0,above_average_filter_1,year_filter_0,year_filter_1,english_filter_0,english_filter_1,bio_filter_0,bio_filter_1,image_downloader_0,image_downloader_1,partial_top_aggregator_0,partial_top_aggregator_1,q1_aggregator_0,q1_aggregator_1,q2_aggregator_0,q2_aggregator_1,q3_aggregator_0,q3_aggregator_1,q4_aggregator_0,q4_aggregator_1,q5_aggregator_0,q5_aggregator_1
+    - MONITORED_NODES=gateway_0,gateway_1,column_filter_0,column_filter_1,vocabulary_extractor_0,vocabulary_extractor_1,shared_words_aggregator_0,shared_words_aggregator_1,year_splitter_0,year_splitter_1,old_articles_averager_0,old_articles_averager_1,above_average_filter_0,above_average_filter_1,year_filter_0,year_filter_1,english_filter_0,english_filter_1,bio_filter_0,bio_filter_1,image_downloader_0,image_downloader_1,partial_top_aggregator_0,partial_top_aggregator_1,q1_aggregator_0,q1_aggregator_1,q2_aggregator_0,q2_aggregator_1,q3_aggregator_0,q3_aggregator_1,q4_aggregator_0,q4_aggregator_1,q5_aggregator_0,q5_aggregator_1
     - HEALTH_CHECKER_PREFIX=health_checker
     - HEALTH_CHECKER_AMOUNT=3
     - CONNECTION_ATTEMPS=5
@@ -1108,7 +1128,7 @@ services:
     container_name: health_checker_1
     environment:
     - ID=1
-    - MONITORED_NODES=column_filter_0,column_filter_1,vocabulary_extractor_0,vocabulary_extractor_1,shared_words_aggregator_0,shared_words_aggregator_1,year_splitter_0,year_splitter_1,old_articles_averager_0,old_articles_averager_1,above_average_filter_0,above_average_filter_1,year_filter_0,year_filter_1,english_filter_0,english_filter_1,bio_filter_0,bio_filter_1,image_downloader_0,image_downloader_1,partial_top_aggregator_0,partial_top_aggregator_1,q1_aggregator_0,q1_aggregator_1,q2_aggregator_0,q2_aggregator_1,q3_aggregator_0,q3_aggregator_1,q4_aggregator_0,q4_aggregator_1,q5_aggregator_0,q5_aggregator_1
+    - MONITORED_NODES=gateway_0,gateway_1,column_filter_0,column_filter_1,vocabulary_extractor_0,vocabulary_extractor_1,shared_words_aggregator_0,shared_words_aggregator_1,year_splitter_0,year_splitter_1,old_articles_averager_0,old_articles_averager_1,above_average_filter_0,above_average_filter_1,year_filter_0,year_filter_1,english_filter_0,english_filter_1,bio_filter_0,bio_filter_1,image_downloader_0,image_downloader_1,partial_top_aggregator_0,partial_top_aggregator_1,q1_aggregator_0,q1_aggregator_1,q2_aggregator_0,q2_aggregator_1,q3_aggregator_0,q3_aggregator_1,q4_aggregator_0,q4_aggregator_1,q5_aggregator_0,q5_aggregator_1
     - HEALTH_CHECKER_PREFIX=health_checker
     - HEALTH_CHECKER_AMOUNT=3
     - CONNECTION_ATTEMPS=5
@@ -1133,7 +1153,7 @@ services:
     container_name: health_checker_2
     environment:
     - ID=2
-    - MONITORED_NODES=column_filter_0,column_filter_1,vocabulary_extractor_0,vocabulary_extractor_1,shared_words_aggregator_0,shared_words_aggregator_1,year_splitter_0,year_splitter_1,old_articles_averager_0,old_articles_averager_1,above_average_filter_0,above_average_filter_1,year_filter_0,year_filter_1,english_filter_0,english_filter_1,bio_filter_0,bio_filter_1,image_downloader_0,image_downloader_1,partial_top_aggregator_0,partial_top_aggregator_1,q1_aggregator_0,q1_aggregator_1,q2_aggregator_0,q2_aggregator_1,q3_aggregator_0,q3_aggregator_1,q4_aggregator_0,q4_aggregator_1,q5_aggregator_0,q5_aggregator_1
+    - MONITORED_NODES=gateway_0,gateway_1,column_filter_0,column_filter_1,vocabulary_extractor_0,vocabulary_extractor_1,shared_words_aggregator_0,shared_words_aggregator_1,year_splitter_0,year_splitter_1,old_articles_averager_0,old_articles_averager_1,above_average_filter_0,above_average_filter_1,year_filter_0,year_filter_1,english_filter_0,english_filter_1,bio_filter_0,bio_filter_1,image_downloader_0,image_downloader_1,partial_top_aggregator_0,partial_top_aggregator_1,q1_aggregator_0,q1_aggregator_1,q2_aggregator_0,q2_aggregator_1,q3_aggregator_0,q3_aggregator_1,q4_aggregator_0,q4_aggregator_1,q5_aggregator_0,q5_aggregator_1
     - HEALTH_CHECKER_PREFIX=health_checker
     - HEALTH_CHECKER_AMOUNT=3
     - CONNECTION_ATTEMPS=5

@@ -8,23 +8,21 @@ import (
 	utils "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/utils"
 )
 
-const PACKET_UDP_LENGTH = 5 // mcode (1 byte) + senderID (4 bytes)
-
 type PacketUDP struct {
-	MsgCode  ExternalMsgCode
-	SenderID uint32
+	MsgCode    ExternalMsgCode
+	SenderName string
 }
 
-func NewPacketUDP(senderID uint32, mcode ExternalMsgCode) PacketUDP {
+func NewPacketUDP(senderName string, mcode ExternalMsgCode) PacketUDP {
 	return PacketUDP{
-		MsgCode:  mcode,
-		SenderID: senderID,
+		MsgCode:    mcode,
+		SenderName: senderName,
 	}
 }
 
 func (p *PacketUDP) ToBytes() []byte {
 	result := []byte{byte(p.MsgCode)}
-	result = append(result, utils.SerializeUint32(p.SenderID)...)
+	result = append(result, utils.SerializeString(p.SenderName)...)
 	return result
 }
 
@@ -34,13 +32,13 @@ func PacketUDPFromBytes(data []byte) (PacketUDP, error) {
 	if err != nil {
 		return PacketUDP{}, err
 	}
-	senderId, err := utils.ReadUint32FromBytes(data, &offset)
+	senderName, err := utils.ReadStringFromBytes(data, &offset)
 	if err != nil {
 		return PacketUDP{}, err
 	}
 	return PacketUDP{
-		MsgCode:  ExternalMsgCode(msgCode),
-		SenderID: senderId,
+		MsgCode:    ExternalMsgCode(msgCode),
+		SenderName: senderName,
 	}, nil
 }
 
@@ -57,7 +55,7 @@ func SendPacketUDP(pkt PacketUDP, conn *net.UDPConn, targetAddr *net.UDPAddr) er
 }
 
 func ReadUDPPacket(conn *net.UDPConn) (PacketUDP, *net.UDPAddr, error) {
-	buf := make([]byte, PACKET_UDP_LENGTH)
+	buf := make([]byte, 50)
 	n, remoteAddr, err := conn.ReadFromUDP(buf)
 	if err != nil {
 		return PacketUDP{}, nil, err
