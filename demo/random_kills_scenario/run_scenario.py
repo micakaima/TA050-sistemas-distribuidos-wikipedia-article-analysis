@@ -7,7 +7,7 @@ CHAOS_CONFIG="demo/random_kills_scenario/chaos_monkey_config.json"
 UPDATE_CONFIG="demo/random_kills_scenario/docker_compose_config.json"
 CHAOS_SCRIPT="scripts/chaos_monkey.py"
 UPDATE_SCRIPT="scripts/update_docker_compose.py"
-INITIAL_WAIT=15
+INITIAL_WAIT=20
 
 def main():
     compose_cmd = ["docker", "compose", "-f", COMPOSE_FILE, "up", "-d", "--build"]

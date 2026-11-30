@@ -111,22 +111,29 @@ func (s *HeartbeatSender) sendHeartbeatsLoop(target Target, nodeName string) {
 			if !s.running.Load() {
 				return
 			}
-			if missedHeartbeats >= s.maxMissedHeartbeats || target.addr == nil {
-				slog.Info(fmt.Sprintf("Detected Unresponsive Node: %s", nodeName))
-				utils.WithLock(&s.mutex, func() {
-					delete(s.targetsConn, nodeName)
-				})
-				s.onNodeDead(nodeName)
-				return
-			}
-			if err := s.sendSingleHeartbeat(target, nodeName); err != nil {
+			if err := s.attemptHeartbeat(target, nodeName); err != nil {
 				missedHeartbeats++
 				slog.Info(fmt.Sprintf("Missed %d heartbeats from: %s", missedHeartbeats, nodeName))
+				if missedHeartbeats >= s.maxMissedHeartbeats {
+					slog.Info(fmt.Sprintf("Detected Unresponsive Node: %s", nodeName))
+					s.closeTarget(nodeName)
+					s.onNodeDead(nodeName)
+					return
+				}
 				continue
 			}
 			missedHeartbeats = 0
 		}
 	}
+}
+
+func (s *HeartbeatSender) attemptHeartbeat(target Target, nodeName string) error {
+	addr := s.refreshTargetAddr(nodeName, target.conn)
+	if addr == nil {
+		return errors.New("Unresolved target address")
+	}
+	target.addr = addr
+	return s.sendSingleHeartbeat(target, nodeName)
 }
 
 func (s *HeartbeatSender) sendSingleHeartbeat(target Target, nodeName string) error {
@@ -153,6 +160,13 @@ func (s *HeartbeatSender) sendSingleHeartbeat(target Target, nodeName string) er
 // Funcion auxiliar que permite retomar el envio de Heartbeats a un nodo previamente
 // caido, y posteriormente levantado.
 func (s *HeartbeatSender) restartHeartbeatsFor(targetHost string) error {
+	utils.WithLock(&s.mutex, func() {
+		_, hadOldTarget := s.targetsConn[targetHost]
+		if hadOldTarget {
+			s.closeTarget(targetHost)
+		}
+	})
+
 	target, err := s.connectToTargetUDP(targetHost)
 	if err != nil {
 		return err
@@ -166,6 +180,21 @@ func (s *HeartbeatSender) restartHeartbeatsFor(targetHost string) error {
 	return nil
 }
 
+func (s *HeartbeatSender) refreshTargetAddr(targetHost string, currentConn *net.UDPConn) *net.UDPAddr {
+	addr, err := s.resolveAddr(targetHost)
+	if err != nil || addr == nil {
+		return nil
+	}
+	utils.WithLock(&s.mutex, func() {
+		t, ok := s.targetsConn[targetHost]
+		if ok && t.conn == currentConn {
+			t.addr = addr
+			s.targetsConn[targetHost] = t
+		}
+	})
+	return addr
+}
+
 func (s *HeartbeatSender) resolveAddr(hostname string) (*net.UDPAddr, error) {
 	addr, err := net.ResolveUDPAddr("udp", hostname+":"+s.heartbeatPort)
 	if err != nil {
@@ -177,9 +206,22 @@ func (s *HeartbeatSender) resolveAddr(hostname string) (*net.UDPAddr, error) {
 func (s *HeartbeatSender) closeTargetConns(targetConns map[string]Target) {
 	for _, t := range targetConns {
 		if err := t.conn.Close(); err != nil {
-			slog.Debug("While closing Target Conn")
+			slog.Debug("While closing Target Conn", "err", err)
 		}
 	}
+}
+
+func (s *HeartbeatSender) closeTarget(nodeName string) {
+	utils.WithLock(&s.mutex, func() {
+		t, ok := s.targetsConn[nodeName]
+		if !ok {
+			return
+		}
+		if err := t.conn.Close(); err != nil {
+			slog.Debug("While closing Target Conn", "err", err)
+		}
+		delete(s.targetsConn, nodeName)
+	})
 }
 
 func (s *HeartbeatSender) connectToTargetUDP(targetName string) (Target, error) {
