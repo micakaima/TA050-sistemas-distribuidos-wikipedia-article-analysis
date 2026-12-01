@@ -26,7 +26,7 @@ type Persistence struct {
 	StateDir          string
 	TombstoneTTL      time.Duration
 	DuplicateSendProb float64
-	// TraceMessages registra MR/MP/MD/ME en nivel Info.
+	// TraceMessages registra MR/MP/ME en nivel Info.
 	TraceMessages bool
 }
 

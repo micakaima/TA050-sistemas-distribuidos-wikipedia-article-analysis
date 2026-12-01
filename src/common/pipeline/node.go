@@ -281,7 +281,7 @@ func (n *Node) discardLocked(msg middleware.Message, ack func()) bool {
 	if !n.isDuplicateLocked(msg) {
 		return false
 	}
-	n.trace("MD", msg.ClientID, msg.Sender, msg.MsgID)
+	slog.Info("MD", "client", msg.ClientID, "sender", msg.Sender, "msg_id", msg.MsgID)
 	n.committer.Stage(msg.ClientID, nil, ack)
 	return true
 }
@@ -472,7 +472,7 @@ func (n *Node) publish(clientID uint64, target Target, code messages.InnerMsgCod
 	return nil
 }
 
-// trace registra MR (recibido), MP (procesado), MD (duplicado) y ME (enviado).
+// trace registra MR (recibido), MP (procesado) y ME (enviado).
 func (n *Node) trace(event string, clientID uint64, sender uint16, msgID uint64) {
 	slog.Log(context.Background(), n.traceLvl, event, "client", clientID, "sender", sender, "msg_id", msgID)
 }

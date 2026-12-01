@@ -99,7 +99,7 @@ func (m *commonMiddleware) publish(exchange, routingKey string, msg Message) err
 	}
 	// Escenario de demo "duplicación de mensajes": misma identidad, mismo contenido.
 	if m.duplicateProb > 0 && rand.Float64() < m.duplicateProb {
-		slog.Debug("ME dup", "client", msg.ClientID, "sender", msg.Sender, "msg_id", msg.MsgID)
+		slog.Info("ME dup", "client", msg.ClientID, "sender", msg.Sender, "msg_id", msg.MsgID)
 		return m.publishOnce(exchange, routingKey, msg)
 	}
 	return nil

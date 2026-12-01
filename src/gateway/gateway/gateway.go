@@ -409,7 +409,7 @@ func (gateway *Gateway) handleQueryResult(msg middleware.Message, clientState cl
 	}
 	// Un aggregator recuperado tras una caída puede repetir su resultado.
 	if gateway.registry.WasDelivered(msg.ClientID, queryResult.QueryCode) {
-		slog.Debug("MD", "client", msg.ClientID, "query", queryResult.QueryCode)
+		slog.Info("MD", "client", msg.ClientID, "query", queryResult.QueryCode)
 		ack()
 		return
 	}
