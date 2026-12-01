@@ -60,7 +60,7 @@ func (r *FollowerRole) Start() {
 // Para evitar que todos los nodos desencadenen la eleccion al mismo tiempo, se define
 // un timeout random para desencadenar la nueva eleccion.
 func (r *FollowerRole) monitorLeaderLoop() {
-	slog.Info("Entered monitoring leader loop...")
+	slog.Info("[FOLLOWER] Entered monitoring leader loop...")
 
 	timeout := r.randomMonitorTimeout()
 	timer := time.NewTimer(timeout)
@@ -74,14 +74,14 @@ func (r *FollowerRole) monitorLeaderLoop() {
 			return
 		case <-r.leaderAliveUpdateCh:
 			if r.hc.config.ShowHeartbeatLogs {
-				slog.Info("Received Leader Update. Reseting Timer...")
+				slog.Info("[FOLLOWER] Received Leader Update. Reseting Timer...")
 			}
 			resetTimer(timer, timeout)
 		case <-timer.C:
 			if r.hc.leaderId.Load() != r.leaderId {
 				return
 			}
-			slog.Info(fmt.Sprintf("Detected Leader Dead: ID=%d", r.leaderId))
+			slog.Info(fmt.Sprintf("[FOLLOWER] Detected Leader Dead: ID=%d", r.leaderId))
 			r.hc.requestElection()
 			return
 		}

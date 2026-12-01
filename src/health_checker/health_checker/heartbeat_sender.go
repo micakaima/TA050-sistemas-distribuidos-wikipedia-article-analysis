@@ -119,7 +119,7 @@ func (s *HeartbeatSender) sendHeartbeatsLoop(target Target, nodeName string) {
 			}
 			if err := s.sendSingleHeartbeat(target, nodeName); err != nil {
 				missedHeartbeats++
-				slog.Info(fmt.Sprintf("Missed %d heartbeats from: %s", missedHeartbeats, nodeName))
+				slog.Info(fmt.Sprintf("[LEADER] Missed %d heartbeats from: %s", missedHeartbeats, nodeName))
 				if nodeRevived := s.raiseNodeIfDead(missedHeartbeats, s.maxMissedHeartbeats, nodeName, target.addr); nodeRevived {
 					return
 				}
@@ -132,7 +132,7 @@ func (s *HeartbeatSender) sendHeartbeatsLoop(target Target, nodeName string) {
 
 func (s *HeartbeatSender) raiseNodeIfDead(missedHeartbeats int, maxMissed int, nodeName string, addr *net.UDPAddr) bool {
 	if s.nodeIsDead(missedHeartbeats, maxMissed, addr) {
-		slog.Info(fmt.Sprintf("Detected Unresponsive Node: %s", nodeName))
+		slog.Info(fmt.Sprintf("[LEADER] Detected Unresponsive Node: %s", nodeName))
 		utils.WithLock(&s.mutex, func() {
 			delete(s.targetsConn, nodeName)
 		})
@@ -166,7 +166,7 @@ func (s *HeartbeatSender) sendSingleHeartbeat(target Target, nodeName string) er
 		return errors.New("Unexpected Message Code")
 	}
 	if s.showHeartbeatLogs {
-		slog.Info(fmt.Sprintf("Sent Heartbeat message to: %s", nodeName))
+		slog.Info(fmt.Sprintf("[LEADER] Sent Heartbeat message to: %s", nodeName))
 	}
 	return nil
 }

@@ -1,6 +1,7 @@
 import sys
 import subprocess
 import time
+import os
 
 COMPOSE_FILE="demo/random_kills_scenario/docker-compose.yaml"
 CHAOS_CONFIG="demo/random_kills_scenario/chaos_monkey_config.json"
@@ -25,6 +26,7 @@ def main():
         subprocess.run(["docker", "compose", "-f", COMPOSE_FILE, "down"], check=False)
         if logs_proc is not None:
             logs_proc.terminate()
+        clean_state_dir()
 
 
 def run_scenario(compose_cmd, chaos_cmd, update_cmd):
@@ -54,6 +56,14 @@ def run_scenario(compose_cmd, chaos_cmd, update_cmd):
     except KeyboardInterrupt:
         print("[SCENARIO] Exiting Scenario...")
         return logs_proc
+
+
+def clean_state_dir():
+    state_dir = os.path.join(os.getcwd(), "data", "state")
+    print("[SCENARIO] Cleaning data/state...")
+    res = subprocess.run(["docker", "run", "--rm", "-v", f"{state_dir}:/state", "busybox", "sh","-c", "rm -rf /state/*"], check=False)
+    if res.returncode != 0:
+        print(f"[SCENARIO] Failed to clean data/state (exit code {res.returncode})")
 
 
 if __name__ == "__main__":

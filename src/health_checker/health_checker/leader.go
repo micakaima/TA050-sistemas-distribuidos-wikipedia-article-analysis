@@ -61,7 +61,7 @@ func (r *LeaderRole) Start() {
 
 // Escucha caidas de nodos, y provoca el posterior levantamiento del nodo.
 func (r *LeaderRole) reviveDeadNodesLoop() {
-	slog.Info("Entered heartbeat sending loop...")
+	slog.Info("[LEADER] Entered heartbeat sending loop...")
 	for {
 		select {
 		case <-r.stopCh:
@@ -104,7 +104,7 @@ func (r *LeaderRole) raiseFallenNode(nodeName string) error {
 			slog.Error("Could not reach peer for Coordinator Message", "err", err)
 			return err
 		}
-		slog.Info(fmt.Sprintf("Sent Coordinator Message to: ID=%d", nodeId))
+		slog.Info(fmt.Sprintf("[LEADER] Sent Coordinator Message to: ID=%d", nodeId))
 	}
 	if r.sender != nil && r.sender.running.Load() {
 		r.sender.restartHeartbeatsFor(nodeName)
@@ -113,7 +113,7 @@ func (r *LeaderRole) raiseFallenNode(nodeName string) error {
 }
 
 func restartContainer(containerName string) error {
-	slog.Info(fmt.Sprintf("Restarting node %s", containerName))
+	slog.Info(fmt.Sprintf("[LEADER] Restarting node %s", containerName))
 	cmd := exec.Command("docker", "restart", containerName)
 	return cmd.Run()
 }
