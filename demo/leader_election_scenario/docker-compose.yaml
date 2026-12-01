@@ -1,0 +1,76 @@
+services:
+  health_checker_0:
+    build:
+      context: ../..
+      dockerfile: src/health_checker/Dockerfile
+    container_name: health_checker_0
+    environment:
+    - ID=0
+    - MONITORED_NODES=
+    - HEALTH_CHECKER_PREFIX=health_checker
+    - HEALTH_CHECKER_AMOUNT=3
+    - CONNECTION_ATTEMPS=5
+    - CONNECTION_ATTEMPS_DELAY_MS=1000
+    - ELECTION_PORT=9000
+    - ELECTION_TIMEOUT_SEC=2
+    - HEART_BEAT_PORT=9001
+    - HEARTBEAT_INTERVAL_SEC=2
+    - HEARTBEAT_TIMEOUT_MS=800
+    - MAX_MISSED_HEARTBEATS=3
+    - COORDINATOR_TIMEOUT_SEC=4
+    - LEADER_DEAD_TIMEOUT_MS=2500
+    - INITIAL_WAIT_TIME_SEC=10
+    - MONITOR_SERVICE_NODES=False
+    - SHOW_HEARTBEAT_LOGS=False
+    volumes:
+    - /var/run/docker.sock:/var/run/docker.sock
+  health_checker_1:
+    build:
+      context: ../..
+      dockerfile: src/health_checker/Dockerfile
+    container_name: health_checker_1
+    environment:
+    - ID=1
+    - MONITORED_NODES=
+    - HEALTH_CHECKER_PREFIX=health_checker
+    - HEALTH_CHECKER_AMOUNT=3
+    - CONNECTION_ATTEMPS=5
+    - CONNECTION_ATTEMPS_DELAY_MS=1000
+    - ELECTION_PORT=9000
+    - ELECTION_TIMEOUT_SEC=2
+    - HEART_BEAT_PORT=9001
+    - HEARTBEAT_INTERVAL_SEC=2
+    - HEARTBEAT_TIMEOUT_MS=800
+    - MAX_MISSED_HEARTBEATS=3
+    - COORDINATOR_TIMEOUT_SEC=4
+    - LEADER_DEAD_TIMEOUT_MS=2500
+    - INITIAL_WAIT_TIME_SEC=10
+    - MONITOR_SERVICE_NODES=False
+    - SHOW_HEARTBEAT_LOGS=False
+    volumes:
+    - /var/run/docker.sock:/var/run/docker.sock
+  health_checker_2:
+    build:
+      context: ../..
+      dockerfile: src/health_checker/Dockerfile
+    container_name: health_checker_2
+    environment:
+    - ID=2
+    - MONITORED_NODES=
+    - HEALTH_CHECKER_PREFIX=health_checker
+    - HEALTH_CHECKER_AMOUNT=3
+    - CONNECTION_ATTEMPS=5
+    - CONNECTION_ATTEMPS_DELAY_MS=1000
+    - ELECTION_PORT=9000
+    - ELECTION_TIMEOUT_SEC=2
+    - HEART_BEAT_PORT=9001
+    - HEARTBEAT_INTERVAL_SEC=2
+    - HEARTBEAT_TIMEOUT_MS=800
+    - MAX_MISSED_HEARTBEATS=3
+    - COORDINATOR_TIMEOUT_SEC=4
+    - LEADER_DEAD_TIMEOUT_MS=2500
+    - INITIAL_WAIT_TIME_SEC=10
+    - MONITOR_SERVICE_NODES=False
+    - SHOW_HEARTBEAT_LOGS=False
+    volumes:
+    - /var/run/docker.sock:/var/run/docker.sock
