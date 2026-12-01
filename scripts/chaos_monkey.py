@@ -3,9 +3,11 @@ import json
 import subprocess
 import time, os
 import random
+import signal
+import threading
+from datetime import datetime
 from update_docker_compose import flatten_dict
 from kill_containers import kill_one
-from datetime import datetime
 
 CONFIG_PATH="./scripts/configs/chaos_monkey_config.json"
 
@@ -20,6 +22,14 @@ def load_excepted_containers(config):
     containers = config["exclude"]
     return [str(name).strip() for name in containers if str(name).strip()]
 
+# Un contenedor queda excluido por nombre exacto ("health_checker_0") o por prefijo de
+# réplicas ("client" excluye client_0, client_1, ...).
+def is_excluded(container, excepted_containers):
+    return any(container == e or container.startswith(f"{e}_") for e in excepted_containers)
+
+def log(msg):
+    print(f"[CHAOS MONKEY {datetime.now().strftime('%H:%M:%S')}] {msg}", flush=True)
+
 def extract_compose_containers(compose_file, excepted_containers):
     try:
         result = subprocess.run(
@@ -29,11 +39,7 @@ def extract_compose_containers(compose_file, excepted_containers):
             check=True
         )
         compose_containers = [name.strip() for name in result.stdout.strip().split('\n') if name.strip()]
-        kill_containers = []
-        for c in compose_containers:
-            if not any(c.startswith(excepted) for excepted in excepted_containers):
-                kill_containers.append(c)
-        return kill_containers
+        return [c for c in compose_containers if not is_excluded(c, excepted_containers)]
     except Exception as e:
         print(f"[ERROR] {e}")
         return []
@@ -53,32 +59,38 @@ def main():
     except:
         return 1
 
-    signal = args.signal if args.signal is not None else config["signal"]
+    kill_signal = args.signal if args.signal is not None else config["signal"]
     interval = args.interval if args.interval is not None else config["kill_interval_sec"]
 
     if not kill_containers:
         print("[ERROR] No containers to be killed")
         return 0
 
-    print("[CHAOS MONKEY] Starting to Kill... (Ctrl+C to Stop)")
-    try:
-        while True:
-            kill_containers = extract_compose_containers(args.compose_file, excepted_containers)
-            if not kill_containers:
-                print("[CHAOS MONKEY] No running containers to kill; retrying...")
-                time.sleep(interval)
-                continue
+    # SIGINT/SIGTERM solo levantan la bandera: así un kill en curso siempre queda registrado.
+    stop = threading.Event()
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, lambda *_: stop.set())
 
-            target = random.choice(kill_containers)
-            name, ok, msg = kill_one(target, signal)
-            if ok:
-                print(f"[CHAOS MONKEY] {datetime.now()} Killed Container: {name}")
-            else:
-                print(f"[CHAOS MONKEY] {datetime.now()} Failed to Kill: {name} - {msg}")
-            time.sleep(interval)
-    except KeyboardInterrupt:
-        print("[CHAOS MONKEY] Stopping the Kill... (for now)")
-        return 0
+    log("Starting to Kill... (Ctrl+C to Stop)")
+    while not stop.is_set():
+        kill_containers = extract_compose_containers(args.compose_file, excepted_containers)
+        if not kill_containers:
+            log("No running containers to kill; retrying...")
+            stop.wait(interval)
+            continue
+
+        target = random.choice(kill_containers)
+        # Se avisa antes de matar: `docker kill` puede tardar segundos en retornar.
+        log(f"Killing Container: {target}")
+        name, ok, msg = kill_one(target, kill_signal)
+        if ok:
+            log(f"Killed Container: {name}")
+        else:
+            log(f"Failed to Kill: {name} - {msg}")
+        stop.wait(interval)
+
+    log("Stopping the Kill... (for now)")
+    return 0
 
 if __name__ == "__main__":
     raise SystemExit(main())
