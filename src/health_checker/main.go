@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	errors "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 	checker "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/health_checker/health_checker"
 )
@@ -149,5 +150,6 @@ func run() int {
 }
 
 func main() {
+	nodeconfig.SetupLogging()
 	os.Exit(run())
 }

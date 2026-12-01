@@ -14,6 +14,7 @@ services:
     - CONNECTION_ATTEMPS=5
     - CONNECTION_ATTEMPTS_DELAY_MS=1000
     - BATCH_SIZE=50
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/input:/input
     - ../../../data/output:/output
@@ -32,6 +33,7 @@ services:
     - CONNECTION_ATTEMPS=5
     - CONNECTION_ATTEMPTS_DELAY_MS=1000
     - BATCH_SIZE=50
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/input:/input
     - ../../../data/output:/output
@@ -50,6 +52,7 @@ services:
     - CONNECTION_ATTEMPS=5
     - CONNECTION_ATTEMPTS_DELAY_MS=1000
     - BATCH_SIZE=50
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/input:/input
     - ../../../data/output:/output
@@ -81,6 +84,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/gateway_0:/app/state
   gateway_1:
@@ -111,6 +115,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/gateway_1:/app/state
   load_balancer:
@@ -129,6 +134,7 @@ services:
     - BASE_SERVER_HOST=gateway
     - BASE_SERVER_PORT=5679
     - GATEWAY_AMOUNT=2
+    - LOG_LEVEL=${LOG_LEVEL:-info}
   rabbitmq:
     build:
       context: ../../../src/rabbitmq
@@ -177,6 +183,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/column_filter_0:/app/state
   column_filter_1:
@@ -208,6 +215,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/column_filter_1:/app/state
   vocabulary_extractor_0:
@@ -245,6 +253,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/vocabulary_extractor_0:/app/state
   vocabulary_extractor_1:
@@ -282,6 +291,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/vocabulary_extractor_1:/app/state
   shared_words_aggregator_0:
@@ -310,6 +320,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/shared_words_aggregator_0:/app/state
   shared_words_aggregator_1:
@@ -338,6 +349,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/shared_words_aggregator_1:/app/state
   year_splitter_0:
@@ -371,6 +383,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/year_splitter_0:/app/state
   year_splitter_1:
@@ -404,6 +417,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/year_splitter_1:/app/state
   old_articles_averager_0:
@@ -432,6 +446,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/old_articles_averager_0:/app/state
   old_articles_averager_1:
@@ -460,6 +475,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/old_articles_averager_1:/app/state
   above_average_filter_0:
@@ -491,6 +507,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/above_average_filter_0:/app/state
   above_average_filter_1:
@@ -522,6 +539,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/above_average_filter_1:/app/state
   year_filter_0:
@@ -555,6 +573,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/year_filter_0:/app/state
   year_filter_1:
@@ -588,6 +607,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/year_filter_1:/app/state
   english_filter_0:
@@ -616,6 +636,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/english_filter_0:/app/state
   english_filter_1:
@@ -644,6 +665,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/english_filter_1:/app/state
   bio_filter_0:
@@ -672,6 +694,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/bio_filter_0:/app/state
   bio_filter_1:
@@ -700,6 +723,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/bio_filter_1:/app/state
   image_downloader_0:
@@ -736,6 +760,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
   image_downloader_1:
     build:
       context: ../../..
@@ -770,6 +795,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
   partial_top_aggregator_0:
     build:
       context: ../../..
@@ -796,6 +822,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/partial_top_aggregator_0:/app/state
   partial_top_aggregator_1:
@@ -824,6 +851,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/partial_top_aggregator_1:/app/state
   q1_aggregator_0:
@@ -851,6 +879,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/q1_aggregator_0:/app/state
   q1_aggregator_1:
@@ -878,6 +907,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/q1_aggregator_1:/app/state
   q2_aggregator_0:
@@ -905,6 +935,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/q2_aggregator_0:/app/state
   q2_aggregator_1:
@@ -932,6 +963,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/q2_aggregator_1:/app/state
   q3_aggregator_0:
@@ -959,6 +991,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/q3_aggregator_0:/app/state
   q3_aggregator_1:
@@ -986,6 +1019,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/q3_aggregator_1:/app/state
   q4_aggregator_0:
@@ -1013,6 +1047,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/q4_aggregator_0:/app/state
   q4_aggregator_1:
@@ -1040,6 +1075,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/q4_aggregator_1:/app/state
   q5_aggregator_0:
@@ -1067,6 +1103,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/q5_aggregator_0:/app/state
   q5_aggregator_1:
@@ -1094,6 +1131,7 @@ services:
     - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
     - STATE_DIR=/app/state
     - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ../../../data/state/q5_aggregator_1:/app/state
   health_checker_0:
@@ -1119,6 +1157,7 @@ services:
     - INITIAL_WAIT_TIME_SEC=10
     - MONITOR_SERVICE_NODES=True
     - SHOW_HEARTBEAT_LOGS=False
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - /var/run/docker.sock:/var/run/docker.sock
   health_checker_1:
@@ -1144,6 +1183,7 @@ services:
     - INITIAL_WAIT_TIME_SEC=10
     - MONITOR_SERVICE_NODES=True
     - SHOW_HEARTBEAT_LOGS=False
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - /var/run/docker.sock:/var/run/docker.sock
   health_checker_2:
@@ -1169,5 +1209,6 @@ services:
     - INITIAL_WAIT_TIME_SEC=10
     - MONITOR_SERVICE_NODES=True
     - SHOW_HEARTBEAT_LOGS=False
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - /var/run/docker.sock:/var/run/docker.sock

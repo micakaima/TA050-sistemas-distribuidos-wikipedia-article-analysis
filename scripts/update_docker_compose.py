@@ -80,6 +80,13 @@ def add_persistence(docker_compose, config, monitored_types):
         volume = f"{config['host_state_dir']}/{service_name}:{config['state_dir']}"
         service_def.setdefault("volumes", []).append(volume)
 
+def add_log_level(docker_compose):
+    """Nivel de log de nuestros nodos. Se cambia sin regenerar el compose, p. ej.
+    `LOG_LEVEL=debug docker compose up`."""
+    for service_name, service_def in docker_compose["services"].items():
+        if service_name != "rabbitmq":
+            service_def.setdefault("environment", []).append("LOG_LEVEL=${LOG_LEVEL:-info}")
+
 def generate_client_containers(docker_compose, config):
     for i in range(config["cant_clients"]):
         container_name = f"client_{i}"
@@ -591,6 +598,7 @@ def main():
     generate_result_aggregators(docker_compose, config)
     add_persistence(docker_compose, config, config["monitored_types"])
     generate_health_checker_containers(docker_compose, config)
+    add_log_level(docker_compose)
 
     output_path = os.path.abspath(output_filename)
     os.makedirs(os.path.dirname(output_path), exist_ok=True)

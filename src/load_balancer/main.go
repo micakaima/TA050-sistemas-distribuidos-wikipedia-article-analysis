@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	errors "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 	balancer "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/load_balancer/load_balancer"
 )
@@ -66,5 +67,6 @@ func run() int {
 }
 
 func main() {
+	nodeconfig.SetupLogging()
 	os.Exit(run())
 }

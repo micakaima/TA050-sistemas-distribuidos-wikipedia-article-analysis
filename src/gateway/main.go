@@ -110,5 +110,6 @@ func run() int {
 }
 
 func main() {
+	nodeconfig.SetupLogging()
 	os.Exit(run())
 }

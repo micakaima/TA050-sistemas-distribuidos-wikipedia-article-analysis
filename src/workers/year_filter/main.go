@@ -110,4 +110,7 @@ func run() int {
 	return 0
 }
 
-func main() { os.Exit(run()) }
+func main() {
+	nodeconfig.SetupLogging()
+	os.Exit(run())
+}

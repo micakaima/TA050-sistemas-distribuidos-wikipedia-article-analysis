@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/client/client"
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 )
 
 const (
@@ -101,5 +102,6 @@ func run() int {
 }
 
 func main() {
+	nodeconfig.SetupLogging()
 	os.Exit(run())
 }
