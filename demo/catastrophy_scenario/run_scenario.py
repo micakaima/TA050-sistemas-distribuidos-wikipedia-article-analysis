@@ -17,6 +17,8 @@ def main():
     logs_proc = None
     try:
         logs_proc = run_scenario(kill_all_cmd, update_cmd)
+        if logs_proc is not None:
+            logs_proc.wait()
     except KeyboardInterrupt:
         print("[SCENARIO] Exiting Scenario...")
         return 0
@@ -38,32 +40,22 @@ def run_scenario(kill_all_cmd, update_cmd):
         return None
 
     print("[SCENARIO] Lifting Containers...")
-    try:
-        res = subprocess.run(compose_cmd, check=False)
-        if res.returncode != 0:
-            print(f"[ERROR] While lifting containers (exit code {res.returncode})")
-            return None
+    res = subprocess.run(compose_cmd, check=False)
+    if res.returncode != 0:
+        print(f"[ERROR] While lifting containers (exit code {res.returncode})")
+        return None
 
-        logs_proc = subprocess.Popen(
-            ["docker", "compose", "-f", COMPOSE_FILE, "logs", "-f"],
-        )
-        time.sleep(INITIAL_WAIT)
+    logs_proc = subprocess.Popen(
+        ["docker", "compose", "-f", COMPOSE_FILE, "logs", "-f"],
+    )
+    time.sleep(INITIAL_WAIT)
 
-        print("[SCENARIO] Killing All containers...")
-        kill_res = subprocess.run(kill_all_cmd, check=False)
-        if kill_res.returncode != 0:
-            print(f"[ERROR] While killing containers (exit code {kill_res.returncode})")
+    print("[SCENARIO] Killing All containers...")
+    kill_res = subprocess.run(kill_all_cmd, check=False)
+    if kill_res.returncode != 0:
+        print(f"[ERROR] While killing containers (exit code {kill_res.returncode})")
 
-        print("[SCENARIO] Containers killed. The system will stay up until you press Ctrl+C.")
-        try:
-            while True:
-                time.sleep(1)
-        except KeyboardInterrupt:
-            print("[SCENARIO] Exiting Scenario...")
-            return logs_proc
-    except KeyboardInterrupt:
-        print("[SCENARIO] Exiting Scenario...")
-        return logs_proc
+    return logs_proc
 
 
 def clean_state_dir():
