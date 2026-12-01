@@ -2,7 +2,7 @@
 """Escenario "Bajas al azar": mata nodos al azar mientras entran clientes y valida solo.
 
 Uso (desde cualquier directorio):
-    python3 demo/random_kills_scenario/run_scenario.py
+    python3 demo/random_kills_scenario/automated/run_scenario.py
 
 Fases:
   1. Preparación: regenera el compose del escenario, limpia estado y salidas, levanta todo y
@@ -31,8 +31,8 @@ import threading
 import time
 from datetime import datetime, timezone
 
-REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-CONFIG_PATH = os.path.join(REPO_ROOT, "demo/random_kills_scenario/scenario_config.json")
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+CONFIG_PATH = os.path.join(REPO_ROOT, "demo", "random_kills_scenario", "automated", "scenario_config.json")
 QUERIES = range(1, 6)
 
 KILL_ATTEMPT_RE = re.compile(r"Killing Container: (\S+)")
