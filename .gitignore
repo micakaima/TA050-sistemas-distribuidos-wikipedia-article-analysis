@@ -19,6 +19,6 @@ data/state/
 data/cache/
 data/benchmark_report.md
 data/output/loop_runs/
+data/output/scenario_runs/
 __pycache__/
 *.pyc
-

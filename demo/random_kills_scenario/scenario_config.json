@@ -1,0 +1,14 @@
+{
+    "compose_file": "demo/random_kills_scenario/docker-compose.yaml",
+    "compose_config": "demo/random_kills_scenario/docker_compose_config.json",
+    "chaos_config": "demo/random_kills_scenario/chaos_monkey_config.json",
+    "runs_dir": "data/output/scenario_runs",
+    "duration_sec": 120,
+    "kill_interval_sec": 5,
+    "min_kills": 5,
+    "cluster_ready_timeout_sec": 60,
+    "reference_timeout_sec": 300,
+    "revive_timeout_sec": 90,
+    "cleanup_timeout_sec": 60,
+    "drain_timeout_sec": 300
+}
