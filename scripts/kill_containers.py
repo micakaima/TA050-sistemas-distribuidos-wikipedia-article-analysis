@@ -7,7 +7,7 @@ from update_docker_compose import flatten_dict
 
 CONFIG_PATH="./scripts/configs/kill_containers.json"
 
-def load_config(config_path=CONFIG_PATH):
+def load_config(config_path):
     if not os.path.exists(config_path):
         raise FileNotFoundError("Config file not found")
     with open(config_path, "r", encoding="utf-8") as f:
@@ -34,22 +34,24 @@ def kill_one(container, signal):
 
 
 def main():
-    config = load_config()
     parser = argparse.ArgumentParser(description="Mata en simultaneo contenedores especificados")
-    parser.add_argument("--signal", default=config["signal"], help="Señal a enviar (por defecto: KILL)")
+    parser.add_argument("--config", default=CONFIG_PATH, help="Path del archivo de configuracion")
+    parser.add_argument("--signal", default=None, help="Señal a enviar (por defecto: KILL)")
     args = parser.parse_args()
 
     try:
+        config = load_config(args.config)
         containers = load_containers(config)
     except Exception as exc:
         print(f"[ERROR] {exc}", file=sys.stderr)
         return 1
 
-    print(f"Matando {len(containers)} contenedor(es) en simultaneo con señal {args.signal}...")
+    signal = args.signal if args.signal is not None else config["signal"]
+    print(f"Matando {len(containers)} contenedor(es) en simultaneo con señal {signal}...")
 
     failed = False
     with ThreadPoolExecutor(max_workers=len(containers)) as executor:
-        futures = {executor.submit(kill_one, name, args.signal): name for name in containers}
+        futures = {executor.submit(kill_one, name, signal): name for name in containers}
         for future in as_completed(futures):
             name, ok, message = future.result()
             status = "OK" if ok else "ERROR"
