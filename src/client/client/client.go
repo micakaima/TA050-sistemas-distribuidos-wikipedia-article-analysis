@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"net"
 	"os"
 	"os/signal"
@@ -30,10 +31,8 @@ type ClientConfig struct {
 	BatchSize                 uint32
 	ConnectionAttempts        int
 	ConnectionAttemptsDelayMs int
-	// SessionAttempts es cuántas veces se reinicia la sesión completa si se corta la conexión.
-	SessionAttempts int
-	// MaxRetryDelayMs acota el backoff exponencial que parte de ConnectionAttemptsDelayMs.
-	MaxRetryDelayMs int
+	SessionAttempts           int
+	MaxRetryDelayMs           int
 }
 
 type Client struct {
@@ -51,7 +50,6 @@ func NewClient(config ClientConfig) (*Client, error) {
 	return client, nil
 }
 
-// stop detiene el cliente: corta la conexión en curso y cualquier espera entre reintentos.
 func (client *Client) stop() {
 	client.stopOnce.Do(func() {
 		client.running.Store(false)
@@ -60,7 +58,6 @@ func (client *Client) stop() {
 	})
 }
 
-// wait espera d o hasta que se detenga el cliente; devuelve false si se detuvo.
 func (client *Client) wait(d time.Duration) bool {
 	timer := time.NewTimer(d)
 	defer timer.Stop()
@@ -158,11 +155,13 @@ func (client *Client) Run() error {
 func (client *Client) runSession() error {
 	serverHost, serverPort, err := client.obtainGateway()
 	if err != nil {
-		return fmt.Errorf("obtaining gateway: %w", err)
+		slog.Debug("While obtaining gateway", "err", err)
+		return err
 	}
 	conn, err := client.connectTo(serverHost, serverPort)
 	if err != nil {
-		return fmt.Errorf("connecting to %s: %w", serverHost, err)
+		slog.Debug(fmt.Sprintf("While connecting to %s: %s", serverHost, err.Error()))
+		return err
 	}
 	if !client.setConn(conn) {
 		return nil
@@ -176,7 +175,6 @@ func (client *Client) runSession() error {
 	return client.recvQueriesAnswers()
 }
 
-// setConn publica la conexión de la sesión para que SIGTERM pueda cerrarla.
 func (client *Client) setConn(conn net.Conn) bool {
 	client.connMu.Lock()
 	defer client.connMu.Unlock()
@@ -379,6 +377,23 @@ func (client *Client) handleEOF() error {
 		return err
 	}
 	return nil
+}
+
+// backoffDelay devuelve la espera antes del reintento número retry (desde 1): base·2^(retry-1)
+// acotado a maxDelay, con jitter en la mitad superior ([d/2, d]) para que los clientes de un
+// gateway caído no se reconecten todos a la vez.
+func backoffDelay(base, maxDelay time.Duration, retry int) time.Duration {
+	if base <= 0 {
+		return 0
+	}
+	maxDelay = max(maxDelay, base)
+	d := base
+	for i := 1; i < retry && d < maxDelay; i++ {
+		d *= 2
+	}
+	d = min(d, maxDelay)
+	half := d / 2
+	return half + rand.N(d-half+1)
 }
 
 func (client *Client) generateOutputPath(queryResult qresult.QueryResult) string {

@@ -52,7 +52,6 @@ func loadConfig() (client.ClientConfig, error) {
 		return client.ClientConfig{}, fmt.Errorf(client.ConfigSetupError, "CONNECTION_ATTEMPTS_DELAY_MS")
 	}
 
-	// Opcional: reintentos de la sesión completa ante un corte de conexión.
 	sessionAttempts := defaultSessionAttempts
 	if value := os.Getenv("SESSION_ATTEMPTS"); value != "" {
 		if sessionAttempts, err = strconv.Atoi(value); err != nil {
@@ -60,7 +59,6 @@ func loadConfig() (client.ClientConfig, error) {
 		}
 	}
 
-	// Opcional: tope del backoff exponencial entre reintentos.
 	maxRetryDelayMs := defaultMaxRetryDelayMs
 	if value := os.Getenv("MAX_RETRY_DELAY_MS"); value != "" {
 		if maxRetryDelayMs, err = strconv.Atoi(value); err != nil {
