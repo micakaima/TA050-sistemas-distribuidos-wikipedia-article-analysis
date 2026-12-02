@@ -20,6 +20,10 @@ const (
 	Heartbeat
 	Election
 	Coordinator
+	// Coordinacion del rate limit entre los image_downloaders (ver rate_limit.go).
+	RLHello
+	RLReport
+	RLPause
 	Unknown
 )
 
