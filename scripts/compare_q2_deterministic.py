@@ -69,6 +69,10 @@ def detect_image_format(data: bytes):
         return "BMP"
     if data.startswith((b"II*\x00", b"MM\x00*")):
         return "TIFF"
+    # SVG es texto: empieza con <svg o con una declaracion <?xml seguida de <svg.
+    head = data[:1024].lstrip()
+    if head.startswith(b"<svg") or (head.startswith(b"<?xml") and b"<svg" in head):
+        return "SVG"
     return None
 
 
