@@ -61,12 +61,8 @@ func (r *CandidateRole) collectVote(candidate int, resultsCh chan Vote) {
 	if r.isStopped() {
 		return
 	}
-
-	var ackCh <-chan struct{}
-	if existingLink, ok := r.b.peerRegistry.GetLink(candidate); ok && existingLink != nil {
-		ackCh = existingLink.SetAckWaiter()
-		defer existingLink.ClearAckWaiter()
-	}
+	ackCh, cleanupAck := r.prepareAckWaiter(candidate)
+	defer cleanupAck()
 
 	if err := r.b.SendElectionTo(candidate); err != nil {
 		if r.isStopped() {
@@ -76,40 +72,66 @@ func (r *CandidateRole) collectVote(candidate int, resultsCh chan Vote) {
 		resultsCh <- Vote{ack: false, leaderProposal: -1}
 		return
 	}
-
-	link, ok := r.b.peerRegistry.GetLink(candidate)
-	if !ok || link == nil {
-		if !r.isStopped() {
-			resultsCh <- Vote{ack: false, leaderProposal: -1}
+	ackCh, cleanupUpdatedAck := r.updateAckWaiterIfNeeded(candidate, ackCh)
+	defer cleanupUpdatedAck()
+	if ackCh == nil {
+		if r.isStopped() {
+			return
 		}
+		resultsCh <- Vote{ack: false, leaderProposal: -1}
 		return
 	}
-	if ackCh == nil {
-		ackCh = link.SetAckWaiter()
-		defer link.ClearAckWaiter()
-	}
+
 	slog.Info(fmt.Sprintf("Sent Election Message to: ID=%d", candidate))
 
+	vote, ok := r.awaitVoteAnswer(candidate, ackCh)
+	if !ok {
+		return
+	}
+	resultsCh <- vote
+}
+
+// Funcion auxiliar para preparar el canal desde donde se escuchara el Ack de respuesta del candidato.
+func (r *CandidateRole) prepareAckWaiter(candidate int) (<-chan struct{}, func()) {
+	existingLink, ok := r.b.peerRegistry.GetLink(candidate)
+	if !ok || existingLink == nil {
+		return nil, func() {}
+	}
+	ackCh := existingLink.SetAckWaiter()
+	return ackCh, existingLink.ClearAckWaiter
+}
+
+// Funcion auxiliar para actualizar el canal de escucha del Ack, si hubo reconexion con el candidato
+// de por medio.
+func (r *CandidateRole) updateAckWaiterIfNeeded(candidate int, currentAckCh <-chan struct{}) (<-chan struct{}, func()) {
+	if currentAckCh != nil {
+		return currentAckCh, func() {}
+	}
+	return r.prepareAckWaiter(candidate)
+}
+
+// Espera la respuesta a la eleccion del candidato especificado, con timeout.
+func (r *CandidateRole) awaitVoteAnswer(candidate int, ackCh <-chan struct{}) (Vote, bool) {
 	timer := time.NewTimer(time.Duration(r.b.config.ElectionTimeoutSec) * time.Second)
 	defer timer.Stop()
 
 	select {
 	case <-r.stopCh:
-		return
+		return Vote{}, false
 	case <-r.b.done:
-		return
+		return Vote{}, false
 	case <-ackCh:
 		if r.isStopped() {
-			return
+			return Vote{}, false
 		}
 		slog.Info(fmt.Sprintf("Received Election Ack from: ID=%d", candidate))
-		resultsCh <- Vote{ack: true, leaderProposal: int32(candidate)}
+		return Vote{ack: true, leaderProposal: int32(candidate)}, true
 	case <-timer.C:
 		if r.isStopped() {
-			return
+			return Vote{}, false
 		}
 		slog.Info(fmt.Sprintf("Timeout Election Message for: ID=%d", candidate))
-		resultsCh <- Vote{ack: false, leaderProposal: -1}
+		return Vote{ack: false, leaderProposal: -1}, true
 	}
 }
 

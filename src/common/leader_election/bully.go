@@ -12,6 +12,9 @@ import (
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 )
 
+// BullyManager encapsula la logica de eleccion de lider.
+// Permite a un cluster de nodos del mismo tipo tener un nodo considerado lider, y
+// en caso de que este se caiga, el resto de nodos lo detecta y se elige un nuevo lider.
 type BullyManager struct {
 	config       BullyConfig
 	hooks        Hooks
@@ -76,6 +79,10 @@ func (m *BullyManager) Stop() {
 	m.wg.Wait()
 }
 
+// El nodo empieza asumiendo el rol de WaitingCoordinator.
+// Esto ayuda a que, en caso de ser un nodo caido, se le pueda notificar quien es el lider actual,
+// y si no recibe ningun mensaje Coordinator en ese intervalo, lanza una eleccion.
+// Tambien ayuda a que se levanten todos los nodos del cluster antes de empezar los Heartbeat.
 func (m *BullyManager) run() {
 	var currentRole Role = NewWaitingCoordinatorRole(m, -1, -1)
 	currentRole.Start()
@@ -106,6 +113,8 @@ func (m *BullyManager) handleEvent(ev Event, currentRole Role) Role {
 	return currentRole
 }
 
+// Procesa una peticion para iniciar una eleccion.
+// Solo comienza la eleccion si el nodo no es candidato para otra eleccion.
 func (m *BullyManager) handleElectionRequestEv(currentRole Role) Role {
 	if _, isCandidate := currentRole.(*CandidateRole); isCandidate {
 		return currentRole
@@ -116,6 +125,8 @@ func (m *BullyManager) handleElectionRequestEv(currentRole Role) Role {
 	return currentRole
 }
 
+// Procesa una peticion para esperar a un Coordinator inminente a llegar.
+// Solo espera al Coordinator si el nodo forma parte de una eleccion actualmente.
 func (m *BullyManager) handleWaitCoordinatorEv(currentRole Role, ev Event) Role {
 	if _, isCandidate := currentRole.(*CandidateRole); !isCandidate {
 		return currentRole
@@ -126,6 +137,7 @@ func (m *BullyManager) handleWaitCoordinatorEv(currentRole Role, ev Event) Role 
 	return currentRole
 }
 
+// Procesa un evento de cambio de lider, asumiendo el nuevo rol correspondiente.
 func (m *BullyManager) handleLeaderChangedEv(currentRole Role) Role {
 	currentRole.Stop()
 	newLeader := m.leaderId.Load()
@@ -138,6 +150,7 @@ func (m *BullyManager) handleLeaderChangedEv(currentRole Role) Role {
 	return currentRole
 }
 
+// Escucha mensajes entrantes de otros peers, relacionados con la eleccion de lider
 func (m *BullyManager) listenPeer(link *r.PeerLink) {
 	defer m.peerRegistry.RemovePeer(link.PeerId, link)
 
@@ -158,6 +171,10 @@ func (m *BullyManager) listenPeer(link *r.PeerLink) {
 	}
 }
 
+// Ante la llegada de un mensaje de Election:
+//   - Si el ID del nodo es mayor al ID propuesto del candidato, responde con Ack.
+//   - Si por encima de lo anterior, el nodo (self) es el lider actual, envia un Coordinator
+//     con su propio ID al emisor original.
 func (m *BullyManager) handleIncomingElection(link *r.PeerLink) {
 	candidateId, err := external.ReadElection(link.Conn)
 	if err != nil {
@@ -180,6 +197,7 @@ func (m *BullyManager) handleIncomingElection(link *r.PeerLink) {
 	}
 }
 
+// Ante la llegada de un mensaje Coordinator, se señaliza el evento de nuevo lider.
 func (m *BullyManager) handleIncomingCoordinator(link *r.PeerLink) {
 	newLeader, err := external.ReadCoordinator(link.Conn)
 	if err != nil {

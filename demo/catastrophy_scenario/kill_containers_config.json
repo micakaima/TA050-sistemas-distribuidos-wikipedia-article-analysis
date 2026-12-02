@@ -1,7 +1,5 @@
 {
   "kill": [
-    "gateway_0",
-    "gateway_1",
     "column_filter_0",
     "column_filter_1",
     "year_filter_0",

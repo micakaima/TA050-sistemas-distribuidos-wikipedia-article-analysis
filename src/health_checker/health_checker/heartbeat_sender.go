@@ -89,11 +89,7 @@ func (s *HeartbeatSender) Stop() {
 		return
 	}
 	close(s.done)
-	for _, target := range s.targetsConn {
-		if err := target.conn.Close(); err != nil {
-			slog.Debug("While closing Health Sender Conn")
-		}
-	}
+	s.closeTargetConns(s.targetsConn)
 	s.wg.Wait()
 }
 
@@ -172,7 +168,7 @@ func (s *HeartbeatSender) sendSingleHeartbeat(target Target, nodeName string) er
 }
 
 // Funcion auxiliar que permite retomar el envio de Heartbeats a un nodo previamente
-// caido, y posteriormente levantado.
+// caido y posteriormente levantado.
 func (s *HeartbeatSender) restartHeartbeatsFor(targetHost string) error {
 	utils.WithLock(&s.mutex, func() {
 		_, hadOldTarget := s.targetsConn[targetHost]
@@ -192,21 +188,6 @@ func (s *HeartbeatSender) restartHeartbeatsFor(targetHost string) error {
 		s.sendHeartbeatsLoop(target, targetHost)
 	})
 	return nil
-}
-
-func (s *HeartbeatSender) refreshTargetAddr(targetHost string, currentConn *net.UDPConn) *net.UDPAddr {
-	addr, err := s.resolveAddr(targetHost)
-	if err != nil || addr == nil {
-		return nil
-	}
-	utils.WithLock(&s.mutex, func() {
-		t, ok := s.targetsConn[targetHost]
-		if ok && t.conn == currentConn {
-			t.addr = addr
-			s.targetsConn[targetHost] = t
-		}
-	})
-	return addr
 }
 
 func (s *HeartbeatSender) refreshAllTargetsAddr() {

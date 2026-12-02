@@ -77,23 +77,6 @@ func NewHealthChecker(config HealthCheckerConfig) (*HealthChecker, error) {
 	return checker, nil
 }
 
-func mapToNodeKinds(config HealthCheckerConfig, monitoredNodes []string) map[string]NodeKind {
-	targetNodes := map[string]NodeKind{}
-	for i := range config.HealthCheckerAmount {
-		if i == config.Id {
-			continue
-		}
-		host := bully.ResolveHostName(config.HealthCheckerPrefix, i)
-		targetNodes[host] = NodePeer
-	}
-	if config.MonitorServiceNodes && len(monitoredNodes) > 0 {
-		for _, host := range monitoredNodes {
-			targetNodes[host] = NodeService
-		}
-	}
-	return targetNodes
-}
-
 func (hc *HealthChecker) Start() error {
 	done := make(chan struct{})
 	hc.handleSignals(done)
