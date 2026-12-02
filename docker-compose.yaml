@@ -736,7 +736,7 @@ services:
     - q2_aggregator_0
     - q2_aggregator_1
     volumes:
-    - /app/storage/image_downloader:/app/storage/image_downloader
+    - ./data/storage/images:/app/storage/image_downloader
     - ./data/state/image_downloader_0:/app/state
     environment:
     - ID=0
@@ -756,6 +756,7 @@ services:
     - SIMULATED_429_PROB=${SIMULATED_429_PROB:-0}
     - SIMULATED_RETRY_AFTER_SEC=${SIMULATED_RETRY_AFTER_SEC:-5}
     - RL_MAX_PAUSE_SEC=${RL_MAX_PAUSE_SEC:-1200}
+    - STORAGE_WRITE=${STORAGE_WRITE:-true}
     - IMAGE_DOWNLOADER_AMOUNT=2
     - ELECTION_PORT=9002
     - RATE_COORD_PORT=9003
@@ -786,7 +787,7 @@ services:
     - q2_aggregator_0
     - q2_aggregator_1
     volumes:
-    - /app/storage/image_downloader:/app/storage/image_downloader
+    - ./data/storage/images:/app/storage/image_downloader
     - ./data/state/image_downloader_1:/app/state
     environment:
     - ID=1
@@ -806,6 +807,7 @@ services:
     - SIMULATED_429_PROB=${SIMULATED_429_PROB:-0}
     - SIMULATED_RETRY_AFTER_SEC=${SIMULATED_RETRY_AFTER_SEC:-5}
     - RL_MAX_PAUSE_SEC=${RL_MAX_PAUSE_SEC:-1200}
+    - STORAGE_WRITE=${STORAGE_WRITE:-true}
     - IMAGE_DOWNLOADER_AMOUNT=2
     - ELECTION_PORT=9002
     - RATE_COORD_PORT=9003

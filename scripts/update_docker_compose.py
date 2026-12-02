@@ -228,7 +228,7 @@ def generate_image_downloader_containers(docker_compose, config):
             },
             "container_name": container_name,
             "depends_on": depends_list,
-            "volumes": [f"{config['storage_dir']}:/app/storage/image_downloader"],
+            "volumes": [f"{config['storage_host_dir']}:{config['storage_dir']}"],
             
             "environment": [
                 f"ID={i}",
@@ -257,6 +257,7 @@ def rate_limit_env(config):
         "SIMULATED_429_PROB": config["simulated_429_prob"],
         "SIMULATED_RETRY_AFTER_SEC": config["simulated_retry_after_sec"],
         "RL_MAX_PAUSE_SEC": config["rl_max_pause_sec"],
+        "STORAGE_WRITE": str(config["storage_write"]).lower(),
     }
     env = [f"{key}=${{{key}:-{value}}}" for key, value in tunables.items()]
     return env + [
