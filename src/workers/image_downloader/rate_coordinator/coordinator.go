@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/leaderelection"
+	leaderelection "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/leader_election"
 )
 
 const (
@@ -66,7 +66,7 @@ type pendingReport struct {
 type RateCoordinator struct {
 	cfg          Config
 	store        *PauseStore
-	bully        *leaderelection.Bully
+	bully        *leaderelection.BullyManager
 	rateListener net.Listener
 
 	ctx    context.Context
@@ -109,24 +109,21 @@ func New(cfg Config) (*RateCoordinator, error) {
 		slog.Info("RL recovered pause from disk", "until", time.UnixMilli(rc.pauseUntil).Format(time.RFC3339Nano))
 	}
 
-	bully, err := leaderelection.New(leaderelection.Config{
-		ID:                        cfg.ID,
-		PeerPrefix:                cfg.PeerPrefix,
-		PeerAmount:                cfg.PeerAmount,
-		Port:                      cfg.ElectionPort,
+	bully, err := leaderelection.NewBullyManager(leaderelection.BullyConfig{
+		Id:                        cfg.ID,
+		NodePrefix:                cfg.PeerPrefix,
+		NodeAmount:                cfg.PeerAmount,
+		ElectionPort:              cfg.ElectionPort,
 		ConnectionAttempts:        cfg.ConnectionAttempts,
 		ConnectionAttemptsDelayMs: cfg.ConnectionAttemptsDelayMs,
 		ElectionTimeoutSec:        cfg.ElectionTimeoutSec,
 		CoordinatorTimeoutSec:     cfg.CoordinatorTimeoutSec,
-		InitialWaitTimeSec:        cfg.InitialWaitTimeSec,
-		StrictPeers:               false, // un downloader caido no impide que los demas se coordinen
-		PeerAddr:                  cfg.ElectionAddr,
-		ListenAddr:                cfg.ElectionListenAddr,
+		InitialWaitSec:            cfg.InitialWaitTimeSec,
 	}, leaderelection.Hooks{
-		NewLeaderRole: func(*leaderelection.Bully) leaderelection.Role {
+		NewLeaderRole: func(*leaderelection.BullyManager) leaderelection.Role {
 			return newLeaderRole(rc)
 		},
-		NewFollowerRole: func(_ *leaderelection.Bully, leaderID int32) leaderelection.Role {
+		NewFollowerRole: func(_ *leaderelection.BullyManager, leaderID int32) leaderelection.Role {
 			return newFollowerRole(rc, leaderID)
 		},
 	})

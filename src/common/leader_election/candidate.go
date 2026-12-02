@@ -6,7 +6,6 @@ import (
 	"sync"
 	"time"
 
-	external "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/external/codec"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 )
 
@@ -21,26 +20,15 @@ type Vote struct {
 // que se terminen de cortar estas mismas, ayudando a evitar race conditions durante las
 // transiciones de estado.
 type CandidateRole struct {
-	b      *Bully
+	b      *BullyManager
 	stopCh chan struct{}
 	wg     sync.WaitGroup
 }
 
-func NewCandidateRole(checker *Bully) *CandidateRole {
+func NewCandidateRole(bullyManager *BullyManager) *CandidateRole {
 	return &CandidateRole{
-		b:      checker,
+		b:      bullyManager,
 		stopCh: make(chan struct{}),
-	}
-}
-
-func (r *CandidateRole) isStopped() bool {
-	select {
-	case <-r.stopCh:
-		return true
-	case <-r.b.done:
-		return true
-	default:
-		return !r.b.running.Load()
 	}
 }
 
@@ -52,8 +40,8 @@ func (r *CandidateRole) Start() {
 			return
 		}
 
-		leaderCandidates := make([]int, 0, max(0, r.b.cfg.PeerAmount-r.b.cfg.ID-1))
-		for candidate := r.b.cfg.ID + 1; candidate < r.b.cfg.PeerAmount; candidate++ {
+		leaderCandidates := make([]int, 0, max(0, r.b.config.NodeAmount-r.b.config.Id-1))
+		for candidate := r.b.config.Id + 1; candidate < r.b.config.NodeAmount; candidate++ {
 			leaderCandidates = append(leaderCandidates, candidate)
 		}
 
@@ -73,38 +61,55 @@ func (r *CandidateRole) collectVote(candidate int, resultsCh chan Vote) {
 	if r.isStopped() {
 		return
 	}
-	conn, ok := r.b.peerConn(candidate)
-	if !ok || conn == nil {
-		return
+
+	var ackCh <-chan struct{}
+	if existingLink, ok := r.b.peerRegistry.GetLink(candidate); ok && existingLink != nil {
+		ackCh = existingLink.SetAckWaiter()
+		defer existingLink.ClearAckWaiter()
 	}
-	connUpdated, err := r.b.writeElectionWithReconnect(conn, candidate)
-	if err != nil {
+
+	if err := r.b.SendElectionTo(candidate); err != nil {
 		if r.isStopped() {
 			return
 		}
 		slog.Debug("While writing Election message", "err", err)
-		return
-	}
-	if connUpdated {
-		conn, ok = r.b.peerConn(candidate)
-		if !ok || conn == nil {
-			return
-		}
-	}
-	slog.Info(fmt.Sprintf("Sent Election Message to: ID=%d", candidate))
-
-	msgType, err := r.b.readMsgCodeWithReconnect(conn, time.Duration(r.b.cfg.ElectionTimeoutSec)*time.Second, candidate)
-	if err != nil {
-		if r.isStopped() {
-			return
-		}
 		resultsCh <- Vote{ack: false, leaderProposal: -1}
 		return
 	}
-	if msgType == external.Ack {
+
+	link, ok := r.b.peerRegistry.GetLink(candidate)
+	if !ok || link == nil {
+		if !r.isStopped() {
+			resultsCh <- Vote{ack: false, leaderProposal: -1}
+		}
+		return
+	}
+	if ackCh == nil {
+		ackCh = link.SetAckWaiter()
+		defer link.ClearAckWaiter()
+	}
+	slog.Info(fmt.Sprintf("Sent Election Message to: ID=%d", candidate))
+
+	timer := time.NewTimer(time.Duration(r.b.config.ElectionTimeoutSec) * time.Second)
+	defer timer.Stop()
+
+	select {
+	case <-r.stopCh:
+		return
+	case <-r.b.done:
+		return
+	case <-ackCh:
+		if r.isStopped() {
+			return
+		}
 		slog.Info(fmt.Sprintf("Received Election Ack from: ID=%d", candidate))
 		resultsCh <- Vote{ack: true, leaderProposal: int32(candidate)}
-		return
+	case <-timer.C:
+		if r.isStopped() {
+			return
+		}
+		slog.Info(fmt.Sprintf("Timeout Election Message for: ID=%d", candidate))
+		resultsCh <- Vote{ack: false, leaderProposal: -1}
 	}
 }
 
@@ -130,8 +135,8 @@ func (r *CandidateRole) waitAndProcessResults(voteCollection *sync.WaitGroup, re
 				return
 			}
 			if !ok {
-				r.b.broadcastCoordinator()
-				r.b.signalNewLeader(int32(r.b.cfg.ID))
+				r.b.BroadcastCoordinator()
+				r.b.SignalNewLeader(int32(r.b.config.Id))
 				return
 			}
 			if vote.ack {
@@ -144,6 +149,17 @@ func (r *CandidateRole) waitAndProcessResults(voteCollection *sync.WaitGroup, re
 				return
 			}
 		}
+	}
+}
+
+func (r *CandidateRole) isStopped() bool {
+	select {
+	case <-r.stopCh:
+		return true
+	case <-r.b.done:
+		return true
+	default:
+		return !r.b.running.Load()
 	}
 }
 

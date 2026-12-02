@@ -100,7 +100,7 @@ func New(config Config) (*ImageDownloaderWorker, error) {
 	rl := config.RateLimit
 	rateCoordinator, err := ratecoordinator.New(ratecoordinator.Config{
 		ID:                        config.Id,
-		PeerPrefix:                nodePrefix,
+		PeerPrefix:                getNodePrefix(),
 		PeerAmount:                rl.DownloaderAmount,
 		ElectionPort:              rl.ElectionPort,
 		RatePort:                  rl.RatePort,
@@ -250,9 +250,10 @@ func (w *ImageDownloaderWorker) eofTargets(clientID uint64) []pipeline.Target {
 	return []pipeline.Target{w.q2Target(clientID)}
 }
 
-// Los contenedores se llaman <nodePrefix>_<id>; con ese nombre se resuelven entre si.
-const nodePrefix = "image_downloader"
+func getNodePrefix() string {
+	return "image_downloader"
+}
 
 func getNodeName(id int) string {
-	return fmt.Sprintf("%s_%d", nodePrefix, id)
+	return fmt.Sprintf("%s_%d", getNodePrefix(), id)
 }

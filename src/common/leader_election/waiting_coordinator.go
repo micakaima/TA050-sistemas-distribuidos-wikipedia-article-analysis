@@ -16,16 +16,16 @@ import (
 // que se terminen de cortar estas mismas, ayudando a evitar race conditions durante las
 // transiciones de estado.
 type WaitingCoordinatorRole struct {
-	b              *Bully
+	b              *BullyManager
 	prevLeader     int32
 	expectedLeader int32
 	stopCh         chan struct{}
 	wg             sync.WaitGroup
 }
 
-func NewWaitingCoordinatorRole(checker *Bully, prevLeader int32, expectedLeader int32) *WaitingCoordinatorRole {
+func NewWaitingCoordinatorRole(bullyManager *BullyManager, prevLeader int32, expectedLeader int32) *WaitingCoordinatorRole {
 	return &WaitingCoordinatorRole{
-		b:              checker,
+		b:              bullyManager,
 		prevLeader:     prevLeader,
 		expectedLeader: expectedLeader,
 		stopCh:         make(chan struct{}),
@@ -71,7 +71,7 @@ func (r *WaitingCoordinatorRole) waitForCoordinator() {
 	if r.coordinatorCameEarly() {
 		return
 	}
-	timer := time.NewTimer(time.Duration(r.b.cfg.CoordinatorTimeoutSec) * time.Second)
+	timer := time.NewTimer(time.Duration(r.b.config.CoordinatorTimeoutSec) * time.Second)
 	defer timer.Stop()
 
 	select {
@@ -100,7 +100,18 @@ func (r *WaitingCoordinatorRole) coordinatorCameEarly() bool {
 
 func (r *WaitingCoordinatorRole) randomElectionIdleTime() time.Duration {
 	pasos := rand.IntN(8)
-	return time.Duration(r.b.cfg.InitialWaitTimeSec)*time.Second + time.Duration(pasos)*200*time.Millisecond
+	return time.Duration(r.b.config.InitialWaitSec)*time.Second + time.Duration(pasos)*200*time.Millisecond
+}
+
+func (r *WaitingCoordinatorRole) isStopped() bool {
+	select {
+	case <-r.stopCh:
+		return true
+	case <-r.b.done:
+		return true
+	default:
+		return !r.b.running.Load()
+	}
 }
 
 func (r *WaitingCoordinatorRole) Stop() {

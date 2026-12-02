@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	bully "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/leader_election"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 )
 
@@ -26,6 +27,7 @@ const (
 // transiciones de estado.
 type LeaderRole struct {
 	hc             *HealthChecker
+	bullyManager   *bully.BullyManager
 	sender         *HeartbeatSender
 	monitoredNodes map[string]NodeKind
 	stopCh         chan struct{}
@@ -33,10 +35,11 @@ type LeaderRole struct {
 	wg             sync.WaitGroup
 }
 
-func NewLeaderRole(checker *HealthChecker) *LeaderRole {
+func NewLeaderRole(checker *HealthChecker, bullyManager *bully.BullyManager) *LeaderRole {
 	bufSize := max(1, len(checker.monitoredNodes))
 	return &LeaderRole{
 		hc:             checker,
+		bullyManager:   bullyManager,
 		monitoredNodes: make(map[string]NodeKind),
 		stopCh:         make(chan struct{}),
 		nodeDeadCh:     make(chan string, bufSize),
@@ -65,8 +68,6 @@ func (r *LeaderRole) reviveDeadNodesLoop() {
 		select {
 		case <-r.stopCh:
 			return
-		case <-r.hc.done:
-			return
 		case nodeName := <-r.nodeDeadCh:
 			utils.SpawnWithWG(&r.wg, func() {
 				if err := r.raiseFallenNode(nodeName); err != nil {
@@ -93,8 +94,8 @@ func (r *LeaderRole) raiseFallenNode(nodeName string) error {
 		return err
 	}
 	if NodeKind(r.monitoredNodes[nodeName]) == NodePeer {
-		waitForPeerRestart(r.stopCh, r.hc.done, 1*time.Second)
-		if err := r.hc.sendCoordinatorTo(nodeId); err != nil {
+		waitForPeerRestart(r.stopCh, 1*time.Second)
+		if err := r.bullyManager.SendCoordinatorTo(nodeId); err != nil {
 			slog.Error("Could not reach peer for Coordinator Message", "peer", nodeId, "err", err)
 			return err
 		}
@@ -112,7 +113,7 @@ func restartContainer(containerName string) error {
 	return cmd.Run()
 }
 
-func waitForPeerRestart(stopCh <-chan struct{}, done <-chan struct{}, delay time.Duration) bool {
+func waitForPeerRestart(stopCh <-chan struct{}, delay time.Duration) bool {
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 
@@ -120,8 +121,6 @@ func waitForPeerRestart(stopCh <-chan struct{}, done <-chan struct{}, delay time
 	case <-timer.C:
 		return true
 	case <-stopCh:
-		return false
-	case <-done:
 		return false
 	}
 }
@@ -149,7 +148,6 @@ func (r *LeaderRole) onNodeDead(nodeName string) {
 	select {
 	case r.nodeDeadCh <- nodeName:
 	case <-r.stopCh:
-	case <-r.hc.done:
 	default:
 	}
 }
@@ -158,10 +156,8 @@ func (r *LeaderRole) isStopped() bool {
 	select {
 	case <-r.stopCh:
 		return true
-	case <-r.hc.done:
-		return true
 	default:
-		return !r.hc.running.Load()
+		return false
 	}
 }
 
