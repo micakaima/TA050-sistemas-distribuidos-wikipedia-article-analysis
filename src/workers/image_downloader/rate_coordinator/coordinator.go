@@ -252,6 +252,16 @@ func (rc *RateCoordinator) WaitAllowed(ctx context.Context) error {
 	}
 }
 
+// RateGate: true si ahora no se puede consultar la API (sin lider confirmado o pausa vigente).
+// No bloquea: el Downloader lo usa para resolver desde el storage mientras dura la pausa.
+func (rc *RateCoordinator) Paused() bool {
+	rc.mu.Lock()
+	confirmed := rc.confirmed
+	until := rc.pauseUntil
+	rc.mu.Unlock()
+	return !confirmed || nowMs() < until
+}
+
 // RateGate: reporta un rate limit al lider y bloquea hasta que este responda con su orden.
 // No arma ninguna espera propia: despues de volver, WaitAllowed aplica la pausa que fijo el lider.
 func (rc *RateCoordinator) ReportRateLimited(ctx context.Context, retryAfter time.Duration) error {

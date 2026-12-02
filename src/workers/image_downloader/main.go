@@ -72,6 +72,15 @@ func loadConfig() (image_downloader.Config, error) {
 		return image_downloader.Config{}, errors.New("STORAGE_DIR environment variable is required")
 	}
 
+	// Opcional (default true): guardar en el storage las respuestas definitivas de la API.
+	storageWrite := true
+	if raw := os.Getenv("STORAGE_WRITE"); raw != "" {
+		storageWrite, err = strconv.ParseBool(raw)
+		if err != nil {
+			return image_downloader.Config{}, errors.New("STORAGE_WRITE must be a boolean (true/false)")
+		}
+	}
+
 	heartbeatPort := os.Getenv("HEART_BEAT_PORT")
 	if heartbeatPort == "" {
 		return image_downloader.Config{}, errors.New("HEART_BEAT_PORT environment variable is required")
@@ -107,6 +116,7 @@ func loadConfig() (image_downloader.Config, error) {
 		UserAgent:             userAgent,
 		TimeLimit:             timeLimit,
 		StorageDir:            storageDir,
+		StorageWrite:          storageWrite,
 		HeartbeatPort:         heartbeatPort,
 		ShowHeartbeatLogs:     showHeartbeatLogs,
 		RateLimit:             rateLimit,

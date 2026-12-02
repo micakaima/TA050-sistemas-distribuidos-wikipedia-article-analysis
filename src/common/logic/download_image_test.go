@@ -6,8 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -80,9 +78,11 @@ func TestDownloadBatch_LocalFallback(t *testing.T) {
 	defer ts.Close()
 
 	storageDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(storageDir, "99999.bin"), expectedImg, 0644); err != nil {
-		t.Fatalf("Failed to write fallback file: %v", err)
+	storage, err := NewImageStorage(storageDir, true)
+	if err != nil {
+		t.Fatalf("Failed to create storage: %v", err)
 	}
+	storage.SaveImage(ts.URL, expectedImg)
 
 	assertDownloadedImage(t, newTestDownloader(t, storageDir), ts.URL, expectedImg)
 }
@@ -102,6 +102,8 @@ func (g *fakeGate) WaitAllowed(ctx context.Context) error {
 	}
 	return ctx.Err()
 }
+
+func (g *fakeGate) Paused() bool { return false }
 
 func (g *fakeGate) ReportRateLimited(_ context.Context, retryAfter time.Duration) error {
 	g.reports.Add(1)
@@ -189,15 +191,17 @@ func TestDownloadBatch_InterruptedDoesNotUseFallback(t *testing.T) {
 	defer ts.Close()
 
 	storageDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(storageDir, "99999.bin"), []byte("fallback"), 0644); err != nil {
+	storage, err := NewImageStorage(storageDir, true)
+	if err != nil {
 		t.Fatal(err)
 	}
+	storage.SaveImage(ts.URL, []byte("fallback"))
 	ctx, cancel := context.WithCancel(context.Background())
 	gate := &fakeGate{waitResult: func(ctx context.Context) error {
 		cancel() // el nodo se apaga mientras espera la pausa
 		return ctx.Err()
 	}}
-	_, err := newGatedDownloader(t, storageDir, gate).DownloadBatch(ctx, singleBatch(ts.URL))
+	_, err = newGatedDownloader(t, storageDir, gate).DownloadBatch(ctx, singleBatch(ts.URL))
 	if !errors.Is(err, ErrInterrupted) {
 		t.Fatalf("se esperaba ErrInterrupted (sin fallback), obtenido %v", err)
 	}

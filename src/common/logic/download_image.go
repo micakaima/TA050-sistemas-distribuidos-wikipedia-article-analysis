@@ -8,8 +8,6 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,6 +30,9 @@ const (
 // fallo de la API: el batch no debe resolverse con el fallback, sino reprocesarse (nack).
 var ErrInterrupted = errors.New("download interrupted by shutdown")
 
+// ErrNotFound indica que la API respondio 404 (o que el storage tiene guardado ese 404).
+var ErrNotFound = fmt.Errorf(ExternalAPIError, Error404Error)
+
 // RateGate coordina el rate limit de la API entre todos los downloaders. Solo quien lo
 // implementa decide cuanto hay que esperar: el Downloader no arma esperas propias por 429.
 type RateGate interface {
@@ -40,6 +41,9 @@ type RateGate interface {
 	// Informa un rate limit de la API (con su Retry-After) y bloquea hasta que quien
 	// coordina haya fijado la pausa. Despues de volver, WaitAllowed aplica esa pausa.
 	ReportRateLimited(ctx context.Context, retryAfter time.Duration) error
+	// Indica sin bloquear si ahora no se puede consultar la API (pausa vigente o sin lider).
+	// Mientras tanto el Downloader resuelve desde el storage lo que ya tenga guardado.
+	Paused() bool
 }
 
 type DownloaderConfig struct {
@@ -48,6 +52,9 @@ type DownloaderConfig struct {
 	UserAgent     string
 	TimeLimit     int
 	StorageDir    string
+	// Si es true, las respuestas definitivas de la API (200 y 404) se guardan en StorageDir.
+	// La lectura del storage (fallback y durante pausas) esta siempre activa.
+	StorageWrite bool
 	// Gate coordina el rate limit entre nodos. Si es nil, el Downloader se coordina solo.
 	Gate RateGate
 	// Espera asumida ante un 429 sin Retry-After valido.
@@ -63,21 +70,15 @@ type Downloader struct {
 	maxRetries        int
 	userAgent         string
 	timeLimit         time.Duration
-	storageDir        string
+	storage           *ImageStorage
 	gate              RateGate
 	defaultRetryAfter time.Duration
 }
 
 func NewDownloader(config DownloaderConfig) (*Downloader, error) {
-	if config.StorageDir == "" {
-		return nil, fmt.Errorf("%s Storage directory is required", InternalErrorPrefix)
-	}
-	if err := os.MkdirAll(config.StorageDir, 0755); err != nil {
-		return nil, fmt.Errorf("%s failed to prepare storage dir %s: %w", InternalErrorPrefix, config.StorageDir, err)
-	}
-	info, err := os.Stat(config.StorageDir)
-	if err != nil || !info.IsDir() {
-		return nil, fmt.Errorf("%s invalid storage directory %s", InternalErrorPrefix, config.StorageDir)
+	storage, err := NewImageStorage(config.StorageDir, config.StorageWrite)
+	if err != nil {
+		return nil, err
 	}
 
 	client := &http.Client{Timeout: time.Duration(config.ClientTimeout) * time.Second}
@@ -101,7 +102,7 @@ func NewDownloader(config DownloaderConfig) (*Downloader, error) {
 		maxRetries:        config.MaxRetries,
 		userAgent:         config.UserAgent,
 		timeLimit:         time.Duration(config.TimeLimit) * time.Second,
-		storageDir:        config.StorageDir,
+		storage:           storage,
 		gate:              gate,
 		defaultRetryAfter: defaultRetryAfter,
 	}, nil
@@ -156,13 +157,36 @@ func interrupted(ctx context.Context) error {
 	return fmt.Errorf("%w: %w", ErrInterrupted, context.Cause(ctx))
 }
 
+// Durante una pausa (o sin lider) intenta resolver desde el storage sin esperar a la API.
+// Devuelve ok=false si no hay nada guardado y hay que esperar la pausa.
+func (d *Downloader) fromStorageIfPaused(targetUrl string, articleID int) ([]byte, error, bool) {
+	if !d.gate.Paused() {
+		return nil, nil, false
+	}
+	data, kind := d.storage.Load(targetUrl)
+	switch kind {
+	case StoredImage:
+		slog.Info("RL served from storage during pause", "article_id", articleID)
+		return data, nil, true
+	case StoredNotFound:
+		slog.Info("RL served from storage during pause", "article_id", articleID, "not_found", true)
+		return nil, ErrNotFound, true
+	}
+	return nil, nil, false
+}
+
 // Pide la URL a la API. Antes de cada request (reintentos incluidos) consulta al RateGate.
+// Si el gate esta en pausa y la imagen ya esta en el storage, la resuelve desde ahi sin esperar.
 // Un 429 se reporta al RateGate y se reintenta la misma imagen sin gastar reintentos: la espera
 // la dicta el lider, no este nodo. Los demas errores (red, 5xx) siguen con backoff local.
+// Las respuestas definitivas (200 y 404) se guardan en el storage.
 func (d *Downloader) requestBytesFromAPI(ctx context.Context, targetUrl string, articleID int) ([]byte, error) {
 	var waited time.Duration
 
 	for attempt := 0; attempt < d.maxRetries; attempt++ {
+		if data, err, ok := d.fromStorageIfPaused(targetUrl, articleID); ok {
+			return data, err
+		}
 		if err := d.gate.WaitAllowed(ctx); err != nil {
 			return nil, interrupted(ctx)
 		}
@@ -191,6 +215,7 @@ func (d *Downloader) requestBytesFromAPI(ctx context.Context, targetUrl string, 
 		body, err := io.ReadAll(resp.Body)
 		resp.Body.Close()
 		if resp.StatusCode == http.StatusOK && err == nil {
+			d.storage.SaveImage(targetUrl, body)
 			return body, nil
 		}
 		if ctx.Err() != nil {
@@ -199,7 +224,8 @@ func (d *Downloader) requestBytesFromAPI(ctx context.Context, targetUrl string, 
 
 		if resp.StatusCode == http.StatusNotFound {
 			slog.Info("Resource not found", "status", resp.StatusCode, "article_id", articleID)
-			return nil, fmt.Errorf(ExternalAPIError, Error404Error)
+			d.storage.SaveNotFound(targetUrl)
+			return nil, ErrNotFound
 		}
 
 		if resp.StatusCode == http.StatusTooManyRequests {
@@ -218,18 +244,6 @@ func (d *Downloader) requestBytesFromAPI(ctx context.Context, targetUrl string, 
 		}
 	}
 	return nil, fmt.Errorf(ExternalAPIError, FailedAllAttemptsError)
-}
-
-func (d *Downloader) searchBytesFromFallback(articleID int) ([]byte, error) {
-	if d.storageDir == "" {
-		return nil, fmt.Errorf(ExternalAPIError, "Storage directory not configured")
-	}
-	filePath := filepath.Join(d.storageDir, fmt.Sprintf("%d.bin", articleID))
-	data, err := os.ReadFile(filePath)
-	if err != nil || len(data) == 0 {
-		return nil, fmt.Errorf(ExternalAPIError, "Failed to read fallback file")
-	}
-	return data, nil
 }
 
 // Descarga las imagenes del batch. Si ctx se cancela devuelve ErrInterrupted: el batch no debe
@@ -275,13 +289,15 @@ func (d *Downloader) DownloadBatch(ctx context.Context, records generic.Batch[*m
 			slog.Warn("Failed to download image from ImageURL", "article_id", r.ArticleID, "name", r.Name, "err", apiErr)
 		}
 
-		if fallbackBytes, fbErr := d.searchBytesFromFallback(id); fbErr == nil {
+		// Fallback: lo que la API ya respondio antes para esta URL (por este u otro nodo).
+		if fallbackBytes, kind := d.storage.Load(r.ImageURL); kind == StoredImage {
+			slog.Info("Image served from storage fallback", "article_id", r.ArticleID)
 			result.ImageBytes = fallbackBytes
 			result.Error = ""
 			results.Add(result)
 		} else {
-			slog.Error("Failed to download image from fallback URL", "article_id", r.ArticleID, "name", r.Name, "err", fbErr)
-			result.Error = fmt.Errorf(ExternalAPIError, Error404Error).Error()
+			slog.Error("Failed to download image and no fallback in storage", "article_id", r.ArticleID, "name", r.Name)
+			result.Error = ErrNotFound.Error()
 			results.Add(result)
 		}
 	}
@@ -311,6 +327,12 @@ func (g *localGate) WaitAllowed(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
+}
+
+func (g *localGate) Paused() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return time.Now().Before(g.until)
 }
 
 func (g *localGate) ReportRateLimited(_ context.Context, retryAfter time.Duration) error {

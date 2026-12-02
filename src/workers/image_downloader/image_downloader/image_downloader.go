@@ -34,6 +34,7 @@ type Config struct {
 	UserAgent             string
 	TimeLimit             int
 	StorageDir            string
+	StorageWrite          bool
 	HeartbeatPort         string
 	ShowHeartbeatLogs     bool
 	Persistence           nodeconfig.Persistence
@@ -129,6 +130,7 @@ func New(config Config) (*ImageDownloaderWorker, error) {
 		UserAgent:                 config.UserAgent,
 		TimeLimit:                 config.TimeLimit,
 		StorageDir:                config.StorageDir,
+		StorageWrite:              config.StorageWrite,
 		Gate:                      rateCoordinator,
 		DefaultRetryAfter:         time.Duration(rl.DefaultRetryAfterSec) * time.Second,
 		Simulated429Prob:          rl.Simulated429Prob,
