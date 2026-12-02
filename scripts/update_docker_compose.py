@@ -245,8 +245,34 @@ def generate_image_downloader_containers(docker_compose, config):
                 f"STORAGE_DIR={config['storage_dir']}",
                 f"HEART_BEAT_PORT={config["heartbeat_port"]}",
                 f"SHOW_HEARTBEAT_LOGS={config["show_heartbeat_logs"]}",
-            ]
+            ] + rate_limit_env(config)
         }
+
+
+def rate_limit_env(config):
+    """Coordinacion del rate limit de la API entre los image_downloaders (lider elegido con Bully).
+    Los parametros de prueba aceptan un override desde el entorno del host, p. ej.
+    `SIMULATED_429_PROB=0.2 docker compose up`, sin regenerar el compose."""
+    tunables = {
+        "SIMULATED_429_PROB": config["simulated_429_prob"],
+        "SIMULATED_RETRY_AFTER_SEC": config["simulated_retry_after_sec"],
+        "RL_MAX_PAUSE_SEC": config["rl_max_pause_sec"],
+    }
+    env = [f"{key}=${{{key}:-{value}}}" for key, value in tunables.items()]
+    return env + [
+        f"IMAGE_DOWNLOADER_AMOUNT={config['cant_image_downloaders']}",
+        f"ELECTION_PORT={config['rl_election_port']}",
+        f"RATE_COORD_PORT={config['rl_coord_port']}",
+        f"CONNECTION_ATTEMPTS={config['rl_connection_attempts']}",
+        f"CONNECTION_ATTEMPTS_DELAY_MS={config['rl_connection_attempts_delay_ms']}",
+        f"ELECTION_TIMEOUT_SEC={config['rl_election_timeout_sec']}",
+        f"COORDINATOR_TIMEOUT_SEC={config['rl_coordinator_timeout_sec']}",
+        f"INITIAL_WAIT_TIME_SEC={config['rl_initial_wait_time_sec']}",
+        f"RL_HEARTBEAT_MS={config['rl_heartbeat_ms']}",
+        f"RL_LEADER_TIMEOUT_MS={config['rl_leader_timeout_ms']}",
+        f"RL_SYNC_WINDOW_MS={config['rl_sync_window_ms']}",
+        f"RL_DEFAULT_RETRY_AFTER_SEC={config['rl_default_retry_after_sec']}",
+    ]
 
 
 def generate_vocabulary_extractor_containers(docker_compose, config):
@@ -548,7 +574,10 @@ def generate_rabbitmq_container(docker_compose, config):
             "container_name": container_name,
             "environment": [
                 "RABBITMQ_LOG_LEVELS=error",
-                "RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS=-rabbit max_message_size 536870912"
+                # consumer_timeout: tiempo maximo que RabbitMQ tolera un mensaje sin ack. Un
+                # image_downloader bloquea su mensaje (sin ack) mientras dura la pausa por rate
+                # limit, asi que RL_MAX_PAUSE_SEC debe ser menor que este valor.
+                f"RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS=-rabbit max_message_size 536870912 -rabbit consumer_timeout ${{RABBITMQ_CONSUMER_TIMEOUT:-{config['rabbitmq_consumer_timeout_ms']}}}"
             ],
             "healthcheck": {
                 "interval": "5s",

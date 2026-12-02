@@ -53,6 +53,23 @@
         "monitor_service_nodes": true,
         "show_heartbeat_logs": true
     },
+    "rate_limit": {
+        "rl_election_port": 9002,
+        "rl_coord_port": 9003,
+        "rl_connection_attempts": 3,
+        "rl_connection_attempts_delay_ms": 500,
+        "rl_election_timeout_sec": 2,
+        "rl_coordinator_timeout_sec": 4,
+        "rl_initial_wait_time_sec": 3,
+        "rl_heartbeat_ms": 500,
+        "rl_leader_timeout_ms": 3000,
+        "rl_sync_window_ms": 3000,
+        "rl_max_pause_sec": 1200,
+        "rl_default_retry_after_sec": 5,
+        "simulated_429_prob": 0,
+        "simulated_retry_after_sec": 5,
+        "rabbitmq_consumer_timeout_ms": 1800000
+    },
     "persistence": {
         "prefetch_count": 10,
         "commit_batch_size": 10,
