@@ -13,6 +13,8 @@ ERROR_RULES = [
     (b"External API error: Status Not Found (Error 404)", "error_404"),
     (b"External API error: Failed all attempts for download", "failed_all_attempts"),
     (b"External API error: Missing Image URL Error", "missing_url"),
+    (b"External API error: Exceeded time limit for retries", "exceeded_time_limit"),
+    (b"External API error: Rate limit exceeded. Retry after 10m0s", "rate_limit_exceeded"),
 ]
 
 def load_config(config_path=CONFIG_FILE_PATH):
@@ -45,7 +47,9 @@ def is_tolerable_error(err_kind, allow_external_errors):
     return (
         err_kind == "error_404" or
         err_kind == "failed_all_attempts" or
-        err_kind == "missing_url"
+        err_kind == "missing_url" or
+        err_kind == "exceeded_time_limit" or
+        err_kind == "rate_limit_exceeded"
     )
 
 
@@ -174,13 +178,10 @@ def compare_pair(
     tolerance: float,
     allow_external_errors: bool,
 ):
-    # Caso 1
     if not a["has_error"] and not b["has_error"]:
         return handle_no_errors(a, b, tolerance)
-    # Caso 2
     if a["has_error"] and b["has_error"]:
         return handle_both_errors(a, b, allow_external_errors)
-    # Caso 3
     return handle_only_one_error(a, b, allow_external_errors)
 
 
@@ -220,13 +221,15 @@ def handle_only_one_error(a: dict, b: dict, allow_external_errors: bool):
 
 # Da detalles de que tipo de errores surgieron durante la query.
 def error_breakdown(records: dict[bytes, dict]) -> str:
-    kinds = ["permanent", "error_404", "failed_all_attempts", "missing_url", "unknown_error"]
+    kinds = ["permanent", "error_404", "failed_all_attempts", "missing_url", "exceeded_time_limit", "rate_limit_exceeded", "unknown_error"]
     counts = {k: sum(1 for x in records.values() if x["error_kind"] == k) for k in kinds}
     return (
         f"perm={counts['permanent']}, "
         f"error_404={counts['error_404']}, "
         f"failed_all_attemps={counts['failed_all_attempts']}, "
         f"missing_url={counts['missing_url']}, "
+        f"exceeded_time_limit={counts['exceeded_time_limit']}, "
+        f"rate_limit_exceeded={counts['rate_limit_exceeded']}, "
         f"unk={counts['unknown_error']}"
     )
 
@@ -252,7 +255,7 @@ def main() -> int:
     if args.verbose:
         print(f"file1: {len(d1)} registros | file2: {len(d2)} registros")
         print(f"file1 valid images: {sum(1 for x in d1.values() if x['has_valid_image'])} | file2 valid images: {sum(1 for x in d2.values() if x['has_valid_image'])}")
-        print(f"file1 errors: [{error_breakdown(d1)}] | file2 errors: [{error_breakdown(d2)}]")
+        print(f"file1 errors: [{error_breakdown(d1)}] \n file2 errors: [{error_breakdown(d2)}]")
 
     if not all_ids:
         print("Results are correct!")

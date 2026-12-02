@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	external "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/external/codec"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 )
 
@@ -66,7 +65,7 @@ func (r *LeaderRole) reviveDeadNodesLoop() {
 		select {
 		case <-r.stopCh:
 			return
-		case <-r.hc.bully.Done():
+		case <-r.hc.done:
 			return
 		case nodeName := <-r.nodeDeadCh:
 			utils.SpawnWithWG(&r.wg, func() {
@@ -94,14 +93,9 @@ func (r *LeaderRole) raiseFallenNode(nodeName string) error {
 		return err
 	}
 	if NodeKind(r.monitoredNodes[nodeName]) == NodePeer {
-		waitForPeerRestart(r.stopCh, r.hc.bully.Done(), 1*time.Second)
-		newConn, err := r.hc.bully.ConnectToPeer(nodeId, r.hc.config.ConnectionAttempts)
-		if err != nil {
-			return err
-		}
-		r.hc.bully.Registry().UpdateOutgoingConn(nodeId, newConn)
-		if err := external.WriteCoordinator(newConn, uint32(r.hc.config.Id)); err != nil {
-			slog.Error("Could not reach peer for Coordinator Message", "err", err)
+		waitForPeerRestart(r.stopCh, r.hc.done, 1*time.Second)
+		if err := r.hc.sendCoordinatorTo(nodeId); err != nil {
+			slog.Error("Could not reach peer for Coordinator Message", "peer", nodeId, "err", err)
 			return err
 		}
 		slog.Info(fmt.Sprintf("[LEADER] Sent Coordinator Message to: ID=%d", nodeId))
@@ -155,7 +149,7 @@ func (r *LeaderRole) onNodeDead(nodeName string) {
 	select {
 	case r.nodeDeadCh <- nodeName:
 	case <-r.stopCh:
-	case <-r.hc.bully.Done():
+	case <-r.hc.done:
 	default:
 	}
 }
@@ -164,10 +158,10 @@ func (r *LeaderRole) isStopped() bool {
 	select {
 	case <-r.stopCh:
 		return true
-	case <-r.hc.bully.Done():
+	case <-r.hc.done:
 		return true
 	default:
-		return !r.hc.bully.Running()
+		return !r.hc.running.Load()
 	}
 }
 

@@ -35,17 +35,17 @@ func NewFollowerRole(checker *HealthChecker, leaderId int32) *FollowerRole {
 }
 
 func (r *FollowerRole) Start() {
-	if r.leaderId == int32(r.hc.config.Id) {
+	if r.isStopped() || r.leaderId == int32(r.hc.config.Id) {
 		return
 	}
 	responderName := fmt.Sprintf("%s_%d", r.hc.config.HealthCheckerPrefix, r.hc.config.Id)
 	responder, err := NewHeartbeatResponder(responderName, r.hc.config.HeartBeatPort, r.hc.config.ShowHeartbeatLogs, r.onPing)
 	if err != nil {
-		slog.Debug("While creating Health Responder", "err", err)
+		slog.Error("While creating Health Responder", "err", err)
 		return
 	}
 	if err := responder.Start(); err != nil {
-		slog.Debug("While starting Health Responder", "err", err)
+		slog.Error("While starting Health Responder", "err", err)
 		return
 	}
 	r.responder = responder
@@ -70,7 +70,7 @@ func (r *FollowerRole) monitorLeaderLoop() {
 		select {
 		case <-r.stopCh:
 			return
-		case <-r.hc.bully.Done():
+		case <-r.hc.done:
 			return
 		case <-r.leaderAliveUpdateCh:
 			if r.hc.config.ShowHeartbeatLogs {
@@ -78,11 +78,11 @@ func (r *FollowerRole) monitorLeaderLoop() {
 			}
 			resetTimer(timer, timeout)
 		case <-timer.C:
-			if r.hc.bully.LeaderID() != r.leaderId {
+			if r.isStopped() || r.hc.leaderId.Load() != r.leaderId {
 				return
 			}
 			slog.Info(fmt.Sprintf("[FOLLOWER] Detected Leader Dead: ID=%d", r.leaderId))
-			r.hc.bully.RequestElection()
+			r.hc.requestElection()
 			return
 		}
 	}
@@ -92,7 +92,7 @@ func (r *FollowerRole) onPing() {
 	select {
 	case r.leaderAliveUpdateCh <- struct{}{}:
 	case <-r.stopCh:
-	case <-r.hc.bully.Done():
+	case <-r.hc.done:
 	default:
 	}
 }
@@ -109,6 +109,17 @@ func resetTimer(timer *time.Timer, newDuration time.Duration) {
 		}
 	}
 	timer.Reset(newDuration)
+}
+
+func (r *FollowerRole) isStopped() bool {
+	select {
+	case <-r.stopCh:
+		return true
+	case <-r.hc.done:
+		return true
+	default:
+		return !r.hc.running.Load()
+	}
 }
 
 func (r *FollowerRole) Stop() {
