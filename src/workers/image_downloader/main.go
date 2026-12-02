@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"strconv"
@@ -87,6 +88,11 @@ func loadConfig() (image_downloader.Config, error) {
 		return image_downloader.Config{}, err
 	}
 
+	rateLimit, err := loadRateLimitConfig()
+	if err != nil {
+		return image_downloader.Config{}, err
+	}
+
 	return image_downloader.Config{
 		Persistence:           persistenceConfig,
 		Id:                    id,
@@ -103,7 +109,69 @@ func loadConfig() (image_downloader.Config, error) {
 		StorageDir:            storageDir,
 		HeartbeatPort:         heartbeatPort,
 		ShowHeartbeatLogs:     showHeartbeatLogs,
+		RateLimit:             rateLimit,
 	}, nil
+}
+
+func requiredInt(name string) (int, error) {
+	value, err := strconv.Atoi(os.Getenv(name))
+	if err != nil {
+		return 0, fmt.Errorf("%s environment variable is required and must be a number", name)
+	}
+	return value, nil
+}
+
+func loadRateLimitConfig() (image_downloader.RateLimitConfig, error) {
+	var cfg image_downloader.RateLimitConfig
+	cfg.ElectionPort = os.Getenv("ELECTION_PORT")
+	cfg.RatePort = os.Getenv("RATE_COORD_PORT")
+	if cfg.ElectionPort == "" || cfg.RatePort == "" {
+		return cfg, errors.New("ELECTION_PORT and RATE_COORD_PORT environment variables are required")
+	}
+	ints := []struct {
+		name string
+		dst  *int
+	}{
+		{"IMAGE_DOWNLOADER_AMOUNT", &cfg.DownloaderAmount},
+		{"CONNECTION_ATTEMPTS", &cfg.ConnectionAttempts},
+		{"CONNECTION_ATTEMPTS_DELAY_MS", &cfg.ConnectionAttemptsDelayMs},
+		{"ELECTION_TIMEOUT_SEC", &cfg.ElectionTimeoutSec},
+		{"COORDINATOR_TIMEOUT_SEC", &cfg.CoordinatorTimeoutSec},
+		{"INITIAL_WAIT_TIME_SEC", &cfg.InitialWaitTimeSec},
+		{"RL_HEARTBEAT_MS", &cfg.HeartbeatMs},
+		{"RL_LEADER_TIMEOUT_MS", &cfg.LeaderTimeoutMs},
+		{"RL_SYNC_WINDOW_MS", &cfg.SyncWindowMs},
+		{"RL_MAX_PAUSE_SEC", &cfg.MaxPauseSec},
+		{"RL_DEFAULT_RETRY_AFTER_SEC", &cfg.DefaultRetryAfterSec},
+	}
+	for _, entry := range ints {
+		value, err := requiredInt(entry.name)
+		if err != nil {
+			return cfg, err
+		}
+		*entry.dst = value
+	}
+	if cfg.DownloaderAmount <= 0 {
+		return cfg, errors.New("IMAGE_DOWNLOADER_AMOUNT must be positive")
+	}
+
+	// Opcionales: inyeccion de 429 simulados para pruebas.
+	if raw := os.Getenv("SIMULATED_429_PROB"); raw != "" {
+		prob, err := strconv.ParseFloat(raw, 64)
+		if err != nil || prob < 0 || prob > 1 {
+			return cfg, errors.New("SIMULATED_429_PROB must be a number between 0 and 1")
+		}
+		cfg.Simulated429Prob = prob
+	}
+	cfg.Simulated429RetryAfterSec = 5
+	if raw := os.Getenv("SIMULATED_RETRY_AFTER_SEC"); raw != "" {
+		seconds, err := strconv.Atoi(raw)
+		if err != nil || seconds <= 0 {
+			return cfg, errors.New("SIMULATED_RETRY_AFTER_SEC must be a positive number")
+		}
+		cfg.Simulated429RetryAfterSec = seconds
+	}
+	return cfg, nil
 }
 
 func run() int {

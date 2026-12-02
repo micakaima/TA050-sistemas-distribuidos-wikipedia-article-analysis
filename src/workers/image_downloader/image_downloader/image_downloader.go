@@ -1,12 +1,14 @@
 package image_downloader
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/pipeline"
 
@@ -16,6 +18,7 @@ import (
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 	hc "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/health_checker/health_checker"
+	ratecoordinator "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/workers/image_downloader/rate_coordinator"
 )
 
 type Config struct {
@@ -34,6 +37,26 @@ type Config struct {
 	HeartbeatPort         string
 	ShowHeartbeatLogs     bool
 	Persistence           nodeconfig.Persistence
+	RateLimit             RateLimitConfig
+}
+
+// Coordinacion del rate limit de la API entre los image_downloaders (ver rate_coordinator).
+type RateLimitConfig struct {
+	DownloaderAmount          int
+	ElectionPort              string
+	RatePort                  string
+	ConnectionAttempts        int
+	ConnectionAttemptsDelayMs int
+	ElectionTimeoutSec        int
+	CoordinatorTimeoutSec     int
+	InitialWaitTimeSec        int
+	HeartbeatMs               int
+	LeaderTimeoutMs           int
+	SyncWindowMs              int
+	MaxPauseSec               int
+	DefaultRetryAfterSec      int
+	Simulated429Prob          float64
+	Simulated429RetryAfterSec int
 }
 
 type ImageDownloaderWorker struct {
@@ -47,6 +70,10 @@ type ImageDownloaderWorker struct {
 	q2AggregatorPrefix string
 	q2AggregatorAmount int
 	heartbeatResponder *hc.HeartbeatResponder
+	rateCoordinator    *ratecoordinator.RateCoordinator
+	// ctx se cancela al recibir SIGTERM: libera a un batch bloqueado esperando la pausa del lider.
+	ctx    context.Context
+	cancel context.CancelFunc
 }
 
 func New(config Config) (*ImageDownloaderWorker, error) {
@@ -70,17 +97,48 @@ func New(config Config) (*ImageDownloaderWorker, error) {
 		return nil, err
 	}
 
-	downloader, err := logic.NewDownloader(logic.DownloaderConfig{
-		MaxRetries:    config.MaxDownloadRetries,
-		ClientTimeout: config.ClientTimeout,
-		UserAgent:     config.UserAgent,
-		TimeLimit:     config.TimeLimit,
-		StorageDir:    config.StorageDir,
+	rl := config.RateLimit
+	rateCoordinator, err := ratecoordinator.New(ratecoordinator.Config{
+		ID:                        config.Id,
+		PeerPrefix:                nodePrefix,
+		PeerAmount:                rl.DownloaderAmount,
+		ElectionPort:              rl.ElectionPort,
+		RatePort:                  rl.RatePort,
+		ConnectionAttempts:        rl.ConnectionAttempts,
+		ConnectionAttemptsDelayMs: rl.ConnectionAttemptsDelayMs,
+		ElectionTimeoutSec:        rl.ElectionTimeoutSec,
+		CoordinatorTimeoutSec:     rl.CoordinatorTimeoutSec,
+		InitialWaitTimeSec:        rl.InitialWaitTimeSec,
+		HeartbeatInterval:         time.Duration(rl.HeartbeatMs) * time.Millisecond,
+		LeaderTimeout:             time.Duration(rl.LeaderTimeoutMs) * time.Millisecond,
+		SyncWindow:                time.Duration(rl.SyncWindowMs) * time.Millisecond,
+		MaxPause:                  time.Duration(rl.MaxPauseSec) * time.Second,
+		StateDir:                  config.Persistence.StateDir,
+		Fsync:                     config.Persistence.Fsync,
 	})
 	if err != nil {
 		inputExchange.Close()
 		outputExchange.Close()
 		heartbeatResponder.Stop()
+		return nil, err
+	}
+
+	downloader, err := logic.NewDownloader(logic.DownloaderConfig{
+		MaxRetries:                config.MaxDownloadRetries,
+		ClientTimeout:             config.ClientTimeout,
+		UserAgent:                 config.UserAgent,
+		TimeLimit:                 config.TimeLimit,
+		StorageDir:                config.StorageDir,
+		Gate:                      rateCoordinator,
+		DefaultRetryAfter:         time.Duration(rl.DefaultRetryAfterSec) * time.Second,
+		Simulated429Prob:          rl.Simulated429Prob,
+		Simulated429RetryAfterSec: rl.Simulated429RetryAfterSec,
+	})
+	if err != nil {
+		inputExchange.Close()
+		outputExchange.Close()
+		heartbeatResponder.Stop()
+		rateCoordinator.Stop()
 		return nil, err
 	}
 
@@ -94,7 +152,9 @@ func New(config Config) (*ImageDownloaderWorker, error) {
 		q2AggregatorPrefix: config.Q2AggregatorPrefix,
 		q2AggregatorAmount: config.Q2AggregatorAmount,
 		heartbeatResponder: heartbeatResponder,
+		rateCoordinator:    rateCoordinator,
 	}
+	worker.ctx, worker.cancel = context.WithCancel(context.Background())
 	worker.node, err = pipeline.New(pipeline.Config{
 		Self:        utils.NodeKey(utils.ImageDownloaderStage, config.Id),
 		Control:     &pipeline.ControlConfig{Name: inputExchangeRoutingKey[0], Settings: connSettings},
@@ -105,6 +165,8 @@ func New(config Config) (*ImageDownloaderWorker, error) {
 		EOFTargets:  worker.eofTargets,
 	})
 	if err != nil {
+		worker.cancel()
+		rateCoordinator.Stop()
 		return nil, err
 	}
 	return worker, nil
@@ -117,6 +179,7 @@ func (w *ImageDownloaderWorker) Run() {
 	var wg sync.WaitGroup
 
 	w.heartbeatResponder.Start()
+	w.rateCoordinator.Start()
 	w.node.Start()
 
 	utils.SpawnWithWG(&wg, func() {
@@ -135,6 +198,7 @@ func (w *ImageDownloaderWorker) handleSignals(done chan struct{}) {
 		select {
 		case <-signals:
 			slog.Info("Graceful shutdown started...")
+			w.cancel() // libera un batch bloqueado esperando la pausa del lider
 			w.inputExchange.StopConsuming()
 		case <-done:
 			return
@@ -146,6 +210,8 @@ func (w *ImageDownloaderWorker) shutdown() {
 	w.heartbeatResponder.Stop()
 	// Antes de cerrar las conexiones: persiste y ackea lo pendiente.
 	w.node.Close()
+	w.cancel()
+	w.rateCoordinator.Stop()
 	if err := w.inputExchange.Close(); err != nil {
 		slog.Error("While closing input exchange", "err", err)
 	}
@@ -163,7 +229,10 @@ func (w *ImageDownloaderWorker) process(msg middleware.Message) ([]pipeline.Outp
 	if err != nil {
 		return nil, err
 	}
-	result := w.downloader.DownloadBatch(*batch)
+	result, err := w.downloader.DownloadBatch(w.ctx, *batch)
+	if err != nil {
+		return nil, err
+	}
 	target := w.q2Target(msg.ClientID)
 	out, err := pipeline.NewOutput(target.Exchange, target.Key, messages.Q2ResultCode, &result)
 	if err != nil {
@@ -181,6 +250,9 @@ func (w *ImageDownloaderWorker) eofTargets(clientID uint64) []pipeline.Target {
 	return []pipeline.Target{w.q2Target(clientID)}
 }
 
+// Los contenedores se llaman <nodePrefix>_<id>; con ese nombre se resuelven entre si.
+const nodePrefix = "image_downloader"
+
 func getNodeName(id int) string {
-	return fmt.Sprintf("image_downloader_%d", id)
+	return fmt.Sprintf("%s_%d", nodePrefix, id)
 }
