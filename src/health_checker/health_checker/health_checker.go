@@ -1,38 +1,13 @@
 package election
 
 import (
-	"fmt"
 	"log/slog"
-	"net"
 	"os"
 	"os/signal"
-	"sync"
-	"sync/atomic"
 	"syscall"
 
-	external "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/external/codec"
-	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
-	registry "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/health_checker/peer_registry"
+	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/leaderelection"
 )
-
-type EventType int
-
-const (
-	ElectionRequestEv EventType = iota
-	LeaderChangedEv
-	WaitCoordinatorEv
-)
-
-type Event struct {
-	eventType         EventType
-	prevLeader        int32
-	expectedNewLeader int32
-}
-
-type Role interface {
-	Start()
-	Stop()
-}
 
 type HealthCheckerConfig struct {
 	Id                        int
@@ -56,7 +31,8 @@ type HealthCheckerConfig struct {
 
 // Nodo Health Checker: Se encarga de monitorear a los demas nodos del sistema, levantandolos
 // si se caen. Existe un cluster de nodos HealthChecker, que internamente implementa el
-// algoritmo de Bully para elegir al lider encargado de realizar el monitoreo principal.
+// algoritmo de Bully (paquete leaderelection) para elegir al lider encargado de realizar el
+// monitoreo principal.
 //   - El nodo lider envia Heartbeats a los nodos monitoreados, esperando acks como respuesta.
 //   - Los nodos follower / peer detectan cuando se cae el nodo lider, y en tal caso se dispara
 //     una eleccion.
@@ -65,60 +41,46 @@ type HealthCheckerConfig struct {
 // algoritmo de Bully se da a traves de conexiones TCP entre los nodos del cluster.
 type HealthChecker struct {
 	config         HealthCheckerConfig
-	leaderId       atomic.Int32
-	listener       net.Listener
 	monitoredNodes []string
-	peerRegistry   *registry.PeerRegistry
-	eventCh        chan Event
-	done           chan struct{}
-	mutex          sync.Mutex
-	wg             sync.WaitGroup
-	running        atomic.Bool
+	bully          *leaderelection.Bully
 }
 
 func NewHealthChecker(config HealthCheckerConfig) (*HealthChecker, error) {
-	host := fmt.Sprintf("%s_%d", config.HealthCheckerPrefix, config.Id)
-	listener, err := net.Listen("tcp", host+":"+config.ElectionPort)
+	checker := &HealthChecker{
+		config:         config,
+		monitoredNodes: config.MonitoredNodes,
+	}
+	bully, err := leaderelection.New(leaderelection.Config{
+		ID:                        config.Id,
+		PeerPrefix:                config.HealthCheckerPrefix,
+		PeerAmount:                config.HealthCheckerAmount,
+		Port:                      config.ElectionPort,
+		ConnectionAttempts:        config.ConnectionAttempts,
+		ConnectionAttemptsDelayMs: config.ConnectionAttemptsDelayMs,
+		ElectionTimeoutSec:        config.ElectionTimeoutSec,
+		CoordinatorTimeoutSec:     config.CoordinatorTimeout,
+		InitialWaitTimeSec:        config.InitialWaitTime,
+		StrictPeers:               true,
+	}, leaderelection.Hooks{
+		NewLeaderRole: func(*leaderelection.Bully) leaderelection.Role {
+			return NewLeaderRole(checker)
+		},
+		NewFollowerRole: func(_ *leaderelection.Bully, leaderID int32) leaderelection.Role {
+			return NewFollowerRole(checker, leaderID)
+		},
+	})
 	if err != nil {
 		return nil, err
 	}
-
-	checker := &HealthChecker{
-		config:         config,
-		listener:       listener,
-		monitoredNodes: config.MonitoredNodes,
-		peerRegistry:   registry.NewPeerRegistry(),
-		eventCh:        make(chan Event),
-		done:           make(chan struct{}),
-		mutex:          sync.Mutex{},
-	}
-	checker.leaderId.Store(-1)
-	checker.running.Store(true)
+	checker.bully = bully
 	return checker, nil
 }
 
 func (hc *HealthChecker) Start() error {
-	defer hc.listener.Close()
 	done := make(chan struct{})
 	hc.handleSignals(done)
 	defer close(done)
-
-	utils.SpawnWithWG(&hc.wg, hc.acceptPeerConnections)
-	for i := range hc.config.HealthCheckerAmount {
-		if i == hc.config.Id {
-			continue
-		}
-		conn, err := hc.connectToPeer(i, hc.config.ConnectionAttempts)
-		if err != nil {
-			hc.handleShutdown()
-			return err
-		}
-		hc.peerRegistry.AddOutgoingTCPConn(i, conn)
-	}
-
-	hc.run()
-	hc.handleShutdown()
-	return nil
+	return hc.bully.Start()
 }
 
 func (hc *HealthChecker) handleSignals(done chan struct{}) {
@@ -128,177 +90,9 @@ func (hc *HealthChecker) handleSignals(done chan struct{}) {
 		select {
 		case <-signals:
 			slog.Info("SIGTERM signal received")
-			hc.running.Store(false)
-			close(hc.done)
-			hc.listener.Close()
+			hc.bully.Stop()
 		case <-done:
 			return
 		}
 	}()
-}
-
-func (hc *HealthChecker) handleShutdown() {
-	hc.peerRegistry.ClearRegistry()
-	hc.wg.Wait()
-}
-
-// El nodo Health Checker empieza asumiendo el rol de WaitingCoordinator.
-// Esto ayuda a que, en caso de ser un nodo caido, se le pueda notificar del lider actual,
-// y si no recibe ningun mensaje Coordinator en ese intervalo, lanza una eleccion.
-// Tambien ayuda a que se levanten los demas nodos del sistema antes de empezar los Heartbeat.
-func (hc *HealthChecker) run() {
-	var currentRole Role = NewWaitingCoordinatorRole(hc, -1, -1)
-	currentRole.Start()
-	defer func() {
-		if currentRole != nil {
-			currentRole.Stop()
-		}
-	}()
-	for hc.running.Load() {
-		select {
-		case ev := <-hc.eventCh:
-			currentRole = hc.handleEvent(ev, currentRole)
-		case <-hc.done:
-			return
-		}
-	}
-}
-
-func (hc *HealthChecker) handleEvent(ev Event, currentRole Role) Role {
-	switch ev.eventType {
-	case ElectionRequestEv:
-		return hc.handleElectionRequestEv(currentRole)
-	case WaitCoordinatorEv:
-		return hc.handleWaitCoordinatorEv(currentRole, ev)
-	case LeaderChangedEv:
-		return hc.handleLeaderChangedEv(currentRole)
-	}
-	return currentRole
-}
-
-// Procesa una peticion para iniciar una eleccion.
-// Solo comienza la eleccion si el nodo no es candidato para otra eleccion.
-func (hc *HealthChecker) handleElectionRequestEv(currentRole Role) Role {
-	if _, isCandidate := currentRole.(*CandidateRole); isCandidate {
-		return currentRole
-	}
-	currentRole.Stop()
-	currentRole = NewCandidateRole(hc)
-	currentRole.Start()
-	return currentRole
-}
-
-// Procesa una peticion para esperar a un Coordinator inminente a llegar.
-// Solo espera al Coordinator si el nodo forma parte de una eleccion actualmente.
-func (hc *HealthChecker) handleWaitCoordinatorEv(currentRole Role, ev Event) Role {
-	if _, isCandidate := currentRole.(*CandidateRole); !isCandidate {
-		return currentRole
-	}
-	currentRole.Stop()
-	currentRole = NewWaitingCoordinatorRole(hc, ev.prevLeader, ev.expectedNewLeader)
-	currentRole.Start()
-	return currentRole
-}
-
-// Procesa un evento de cambio de lider, asumiendo el nuevo rol correspondiente.
-func (hc *HealthChecker) handleLeaderChangedEv(currentRole Role) Role {
-	currentRole.Stop()
-	newLeader := hc.leaderId.Load()
-	if int(newLeader) == hc.config.Id {
-		currentRole = NewLeaderRole(hc)
-	} else {
-		currentRole = NewFollowerRole(hc, newLeader)
-	}
-	currentRole.Start()
-	return currentRole
-}
-
-// Escucha mensajes entrantes relacionados con la eleccion de lider.
-func (hc *HealthChecker) listenPeerMsgs(conn net.Conn) {
-	defer hc.closeIncomingConn(conn)
-	for hc.running.Load() {
-		msgType, err := external.ReadMsgCode(conn)
-		if err != nil {
-			slog.Debug("While reading message type", "err", err)
-			return
-		}
-		if msgType == external.Election {
-			hc.handleIncomingElection(conn)
-		}
-		if msgType == external.Coordinator {
-			hc.handleIncomingCoordinator(conn)
-		}
-	}
-}
-
-// Ante la llegada de un mensaje de Election:
-//   - Si el ID del nodo es mayor al ID propuesto del candidato, responde con Ack.
-//   - Si por encima de lo anterior, el nodo es el lider actual, envia un Coordinator con su
-//     propio ID al emisor original.
-func (hc *HealthChecker) handleIncomingElection(conn net.Conn) {
-	candidateId, err := external.ReadElection(conn)
-	if err != nil {
-		slog.Debug("While reading election message", "err", err)
-		return
-	}
-	if uint32(hc.config.Id) > candidateId {
-		if err := external.WriteAck(conn); err != nil {
-			slog.Debug("While writing Election Ack message", "err", err)
-			return
-		}
-		slog.Info(fmt.Sprintf("Responded Ack for Election Msg from: ID=%d", candidateId))
-		if hc.leaderId.Load() == int32(hc.config.Id) {
-			connToNotify, ok := hc.peerRegistry.GetOutgoingTCPConn(int(candidateId))
-			if !ok {
-				return
-			}
-			if err := hc.writeCoordinatorWithReconnect(connToNotify, int(candidateId)); err != nil {
-				slog.Debug("While writing Coordinator message", "err", err)
-			}
-			return
-		}
-		hc.requestElection()
-	}
-}
-
-// Ante la llegada de un mensaje Coordinator, se señaliza el evento de nuevo lider.
-func (hc *HealthChecker) handleIncomingCoordinator(conn net.Conn) {
-	newLeader, err := external.ReadCoordinator(conn)
-	if err != nil {
-		slog.Debug("While reading Coordinator message", "err", err)
-		return
-	}
-	slog.Info(fmt.Sprintf("Received Coordinator Message. New leader: %d", newLeader))
-	hc.signalNewLeader(int32(newLeader))
-}
-
-// Envia mensajes Coordinator a todos los nodos, postulandose a si mismo.
-func (hc *HealthChecker) broadcastCoordinator() {
-	connsToNotify := hc.peerRegistry.GetAllOutgoingTCPConns()
-	for id, peerConn := range connsToNotify {
-		if err := hc.writeCoordinatorWithReconnect(peerConn, id); err != nil {
-			slog.Debug("Could not reach peer for Coordinator Message", "err", err)
-			continue
-		}
-		slog.Info(fmt.Sprintf("Sent Coordinator Message to: ID=%d", id))
-	}
-}
-
-func (hc *HealthChecker) requestElection() {
-	hc.emitEvent(Event{eventType: ElectionRequestEv})
-}
-
-func (hc *HealthChecker) signalNewLeader(id int32) {
-	hc.leaderId.Store(id)
-	hc.emitEvent(Event{eventType: LeaderChangedEv})
-}
-
-func (hc *HealthChecker) emitEvent(ev Event) {
-	if !hc.running.Load() {
-		return
-	}
-	select {
-	case hc.eventCh <- ev:
-	case <-hc.done:
-	}
 }

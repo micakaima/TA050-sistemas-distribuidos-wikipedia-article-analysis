@@ -1,4 +1,4 @@
-package election
+package leaderelection
 
 import (
 	"fmt"
@@ -16,19 +16,19 @@ type Vote struct {
 }
 
 // Encapsulamiento del rol Candidate y sus responsabilidades.
-// El nodo Health Checker asume este rol cuando es un candidato para la eleccion de lider.
+// El nodo asume este rol cuando es un candidato para la eleccion de lider.
 // Cuando se quiera detener el rol, se señaliza para que se corten sus tareas, y se espera a
 // que se terminen de cortar estas mismas, ayudando a evitar race conditions durante las
 // transiciones de estado.
 type CandidateRole struct {
-	hc     *HealthChecker
+	b      *Bully
 	stopCh chan struct{}
 	wg     sync.WaitGroup
 }
 
-func NewCandidateRole(checker *HealthChecker) *CandidateRole {
+func NewCandidateRole(checker *Bully) *CandidateRole {
 	return &CandidateRole{
-		hc:     checker,
+		b:      checker,
 		stopCh: make(chan struct{}),
 	}
 }
@@ -37,10 +37,10 @@ func (r *CandidateRole) isStopped() bool {
 	select {
 	case <-r.stopCh:
 		return true
-	case <-r.hc.done:
+	case <-r.b.done:
 		return true
 	default:
-		return !r.hc.running.Load()
+		return !r.b.running.Load()
 	}
 }
 
@@ -52,8 +52,8 @@ func (r *CandidateRole) Start() {
 			return
 		}
 
-		leaderCandidates := make([]int, 0, max(0, r.hc.config.HealthCheckerAmount-r.hc.config.Id-1))
-		for candidate := r.hc.config.Id + 1; candidate < r.hc.config.HealthCheckerAmount; candidate++ {
+		leaderCandidates := make([]int, 0, max(0, r.b.cfg.PeerAmount-r.b.cfg.ID-1))
+		for candidate := r.b.cfg.ID + 1; candidate < r.b.cfg.PeerAmount; candidate++ {
 			leaderCandidates = append(leaderCandidates, candidate)
 		}
 
@@ -73,11 +73,11 @@ func (r *CandidateRole) collectVote(candidate int, resultsCh chan Vote) {
 	if r.isStopped() {
 		return
 	}
-	conn, ok := r.hc.peerRegistry.GetOutgoingTCPConn(candidate)
+	conn, ok := r.b.peerConn(candidate)
 	if !ok || conn == nil {
 		return
 	}
-	connUpdated, err := r.hc.writeElectionWithReconnect(conn, candidate)
+	connUpdated, err := r.b.writeElectionWithReconnect(conn, candidate)
 	if err != nil {
 		if r.isStopped() {
 			return
@@ -86,14 +86,14 @@ func (r *CandidateRole) collectVote(candidate int, resultsCh chan Vote) {
 		return
 	}
 	if connUpdated {
-		conn, ok = r.hc.peerRegistry.GetOutgoingTCPConn(candidate)
+		conn, ok = r.b.peerConn(candidate)
 		if !ok || conn == nil {
 			return
 		}
 	}
 	slog.Info(fmt.Sprintf("Sent Election Message to: ID=%d", candidate))
 
-	msgType, err := r.hc.readMsgCodeWithReconnect(conn, time.Duration(r.hc.config.ElectionTimeoutSec)*time.Second, candidate)
+	msgType, err := r.b.readMsgCodeWithReconnect(conn, time.Duration(r.b.cfg.ElectionTimeoutSec)*time.Second, candidate)
 	if err != nil {
 		if r.isStopped() {
 			return
@@ -123,20 +123,20 @@ func (r *CandidateRole) waitAndProcessResults(voteCollection *sync.WaitGroup, re
 		select {
 		case <-r.stopCh:
 			return
-		case <-r.hc.done:
+		case <-r.b.done:
 			return
 		case vote, ok := <-resultsCh:
 			if r.isStopped() {
 				return
 			}
 			if !ok {
-				r.hc.broadcastCoordinator()
-				r.hc.signalNewLeader(int32(r.hc.config.Id))
+				r.b.broadcastCoordinator()
+				r.b.signalNewLeader(int32(r.b.cfg.ID))
 				return
 			}
 			if vote.ack {
-				prevLeader := r.hc.leaderId.Load()
-				r.hc.emitEvent(Event{
+				prevLeader := r.b.leaderId.Load()
+				r.b.emitEvent(Event{
 					eventType:         WaitCoordinatorEv,
 					prevLeader:        prevLeader,
 					expectedNewLeader: vote.leaderProposal,

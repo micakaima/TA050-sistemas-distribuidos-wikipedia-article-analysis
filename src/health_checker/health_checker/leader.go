@@ -66,7 +66,7 @@ func (r *LeaderRole) reviveDeadNodesLoop() {
 		select {
 		case <-r.stopCh:
 			return
-		case <-r.hc.done:
+		case <-r.hc.bully.Done():
 			return
 		case nodeName := <-r.nodeDeadCh:
 			utils.SpawnWithWG(&r.wg, func() {
@@ -94,12 +94,12 @@ func (r *LeaderRole) raiseFallenNode(nodeName string) error {
 		return err
 	}
 	if NodeKind(r.monitoredNodes[nodeName]) == NodePeer {
-		waitForPeerRestart(r.stopCh, r.hc.done, 1*time.Second)
-		newConn, err := r.hc.connectToPeer(nodeId, r.hc.config.ConnectionAttempts)
+		waitForPeerRestart(r.stopCh, r.hc.bully.Done(), 1*time.Second)
+		newConn, err := r.hc.bully.ConnectToPeer(nodeId, r.hc.config.ConnectionAttempts)
 		if err != nil {
 			return err
 		}
-		r.hc.peerRegistry.UpdateOutgoingConn(nodeId, newConn)
+		r.hc.bully.Registry().UpdateOutgoingConn(nodeId, newConn)
 		if err := external.WriteCoordinator(newConn, uint32(r.hc.config.Id)); err != nil {
 			slog.Error("Could not reach peer for Coordinator Message", "err", err)
 			return err
@@ -155,7 +155,7 @@ func (r *LeaderRole) onNodeDead(nodeName string) {
 	select {
 	case r.nodeDeadCh <- nodeName:
 	case <-r.stopCh:
-	case <-r.hc.done:
+	case <-r.hc.bully.Done():
 	default:
 	}
 }
@@ -164,10 +164,10 @@ func (r *LeaderRole) isStopped() bool {
 	select {
 	case <-r.stopCh:
 		return true
-	case <-r.hc.done:
+	case <-r.hc.bully.Done():
 		return true
 	default:
-		return !r.hc.running.Load()
+		return !r.hc.bully.Running()
 	}
 }
 

@@ -1,4 +1,4 @@
-package election
+package leaderelection
 
 import (
 	"log/slog"
@@ -10,22 +10,22 @@ import (
 )
 
 // Encapsulamiento del rol WaitingCoordinator y sus responsabilidades.
-// El nodo Health Checker asume este rol cuando recibio un Ack previamente durante una eleccion
+// El nodo asume este rol cuando recibio un Ack previamente durante una eleccion
 // que inicio, y se encuentra esperando el inminente mensaje Coordinator del lider que gano.
 // Cuando se quiera detener el rol, se señaliza para que se corten sus tareas, y se espera a
 // que se terminen de cortar estas mismas, ayudando a evitar race conditions durante las
 // transiciones de estado.
 type WaitingCoordinatorRole struct {
-	hc             *HealthChecker
+	b              *Bully
 	prevLeader     int32
 	expectedLeader int32
 	stopCh         chan struct{}
 	wg             sync.WaitGroup
 }
 
-func NewWaitingCoordinatorRole(checker *HealthChecker, prevLeader int32, expectedLeader int32) *WaitingCoordinatorRole {
+func NewWaitingCoordinatorRole(checker *Bully, prevLeader int32, expectedLeader int32) *WaitingCoordinatorRole {
 	return &WaitingCoordinatorRole{
-		hc:             checker,
+		b:              checker,
 		prevLeader:     prevLeader,
 		expectedLeader: expectedLeader,
 		stopCh:         make(chan struct{}),
@@ -52,12 +52,12 @@ func (r *WaitingCoordinatorRole) waitInitialLeader() {
 	select {
 	case <-r.stopCh:
 		return
-	case <-r.hc.done:
+	case <-r.b.done:
 		return
 	case <-timer.C:
-		if r.hc.running.Load() && r.hc.leaderId.Load() == -1 {
+		if r.b.running.Load() && r.b.leaderId.Load() == -1 {
 			slog.Info("Initial leader wait timed out; requesting election")
-			r.hc.requestElection()
+			r.b.RequestElection()
 		}
 		return
 	}
@@ -71,27 +71,27 @@ func (r *WaitingCoordinatorRole) waitForCoordinator() {
 	if r.coordinatorCameEarly() {
 		return
 	}
-	timer := time.NewTimer(time.Duration(r.hc.config.CoordinatorTimeout) * time.Second)
+	timer := time.NewTimer(time.Duration(r.b.cfg.CoordinatorTimeoutSec) * time.Second)
 	defer timer.Stop()
 
 	select {
 	case <-r.stopCh:
 		return
-	case <-r.hc.done:
+	case <-r.b.done:
 		return
 	case <-timer.C:
-		if !r.hc.running.Load() || r.coordinatorCameEarly() {
+		if !r.b.running.Load() || r.coordinatorCameEarly() {
 			return
 		}
 		slog.Info("Expected Coordinator Message did not arrive")
-		r.hc.requestElection()
+		r.b.RequestElection()
 		return
 	}
 }
 
 // Evalua si se recibio un mensaje Coordinator antes de empezar a esperarlo.
 func (r *WaitingCoordinatorRole) coordinatorCameEarly() bool {
-	currentLeader := r.hc.leaderId.Load()
+	currentLeader := r.b.leaderId.Load()
 	if currentLeader == -1 || r.expectedLeader == -1 {
 		return false
 	}
@@ -100,7 +100,7 @@ func (r *WaitingCoordinatorRole) coordinatorCameEarly() bool {
 
 func (r *WaitingCoordinatorRole) randomElectionIdleTime() time.Duration {
 	pasos := rand.IntN(8)
-	return time.Duration(r.hc.config.InitialWaitTime)*time.Second + time.Duration(pasos)*200*time.Millisecond
+	return time.Duration(r.b.cfg.InitialWaitTimeSec)*time.Second + time.Duration(pasos)*200*time.Millisecond
 }
 
 func (r *WaitingCoordinatorRole) Stop() {

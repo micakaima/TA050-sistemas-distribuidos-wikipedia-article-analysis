@@ -1,4 +1,4 @@
-package peerregistry
+package leaderelection
 
 import (
 	"log/slog"
@@ -60,8 +60,10 @@ func (registry *PeerRegistry) UpdateOutgoingConn(id int, newConn net.Conn) {
 func (registry *PeerRegistry) RemovePeer(id int) {
 	registry.mutex.Lock()
 	defer registry.mutex.Unlock()
-	if err := registry.outgoingTCPConns[id].Close(); err != nil {
-		slog.Debug("While closing Ougoing TCP Conn")
+	if conn := registry.outgoingTCPConns[id]; conn != nil {
+		if err := conn.Close(); err != nil {
+			slog.Debug("While closing Ougoing TCP Conn")
+		}
 	}
 	delete(registry.outgoingTCPConns, id)
 }

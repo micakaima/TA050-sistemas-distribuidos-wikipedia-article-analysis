@@ -70,7 +70,7 @@ func (r *FollowerRole) monitorLeaderLoop() {
 		select {
 		case <-r.stopCh:
 			return
-		case <-r.hc.done:
+		case <-r.hc.bully.Done():
 			return
 		case <-r.leaderAliveUpdateCh:
 			if r.hc.config.ShowHeartbeatLogs {
@@ -78,11 +78,11 @@ func (r *FollowerRole) monitorLeaderLoop() {
 			}
 			resetTimer(timer, timeout)
 		case <-timer.C:
-			if r.hc.leaderId.Load() != r.leaderId {
+			if r.hc.bully.LeaderID() != r.leaderId {
 				return
 			}
 			slog.Info(fmt.Sprintf("[FOLLOWER] Detected Leader Dead: ID=%d", r.leaderId))
-			r.hc.requestElection()
+			r.hc.bully.RequestElection()
 			return
 		}
 	}
@@ -92,7 +92,7 @@ func (r *FollowerRole) onPing() {
 	select {
 	case r.leaderAliveUpdateCh <- struct{}{}:
 	case <-r.stopCh:
-	case <-r.hc.done:
+	case <-r.hc.bully.Done():
 	default:
 	}
 }
