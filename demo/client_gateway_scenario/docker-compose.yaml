@@ -142,7 +142,8 @@ services:
     container_name: rabbitmq
     environment:
     - RABBITMQ_LOG_LEVELS=error
-    - RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS=-rabbit max_message_size 536870912
+    - RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS=-rabbit max_message_size 536870912 -rabbit
+      consumer_timeout ${RABBITMQ_CONSUMER_TIMEOUT:-1800000}
     healthcheck:
       interval: 5s
       retries: 10
@@ -735,7 +736,7 @@ services:
     - q2_aggregator_0
     - q2_aggregator_1
     volumes:
-    - /app/storage/image_downloader:/app/storage/image_downloader
+    - ../../data/storage/images:/app/storage/image_downloader
     - ../../data/state/image_downloader_0:/app/state
     environment:
     - ID=0
@@ -752,6 +753,22 @@ services:
     - STORAGE_DIR=/app/storage/image_downloader
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
+    - SIMULATED_429_PROB=${SIMULATED_429_PROB:-0}
+    - SIMULATED_RETRY_AFTER_SEC=${SIMULATED_RETRY_AFTER_SEC:-5}
+    - RL_MAX_PAUSE_SEC=${RL_MAX_PAUSE_SEC:-1200}
+    - STORAGE_WRITE=${STORAGE_WRITE:-true}
+    - IMAGE_DOWNLOADER_AMOUNT=2
+    - ELECTION_PORT=9002
+    - RATE_COORD_PORT=9003
+    - CONNECTION_ATTEMPTS=3
+    - CONNECTION_ATTEMPTS_DELAY_MS=500
+    - ELECTION_TIMEOUT_SEC=2
+    - COORDINATOR_TIMEOUT_SEC=4
+    - INITIAL_WAIT_TIME_SEC=3
+    - RL_HEARTBEAT_MS=500
+    - RL_LEADER_TIMEOUT_MS=3000
+    - RL_SYNC_WINDOW_MS=3000
+    - RL_DEFAULT_RETRY_AFTER_SEC=5
     - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
     - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
     - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
@@ -770,7 +787,7 @@ services:
     - q2_aggregator_0
     - q2_aggregator_1
     volumes:
-    - /app/storage/image_downloader:/app/storage/image_downloader
+    - ../../data/storage/images:/app/storage/image_downloader
     - ../../data/state/image_downloader_1:/app/state
     environment:
     - ID=1
@@ -787,6 +804,22 @@ services:
     - STORAGE_DIR=/app/storage/image_downloader
     - HEART_BEAT_PORT=9001
     - SHOW_HEARTBEAT_LOGS=False
+    - SIMULATED_429_PROB=${SIMULATED_429_PROB:-0}
+    - SIMULATED_RETRY_AFTER_SEC=${SIMULATED_RETRY_AFTER_SEC:-5}
+    - RL_MAX_PAUSE_SEC=${RL_MAX_PAUSE_SEC:-1200}
+    - STORAGE_WRITE=${STORAGE_WRITE:-true}
+    - IMAGE_DOWNLOADER_AMOUNT=2
+    - ELECTION_PORT=9002
+    - RATE_COORD_PORT=9003
+    - CONNECTION_ATTEMPTS=3
+    - CONNECTION_ATTEMPTS_DELAY_MS=500
+    - ELECTION_TIMEOUT_SEC=2
+    - COORDINATOR_TIMEOUT_SEC=4
+    - INITIAL_WAIT_TIME_SEC=3
+    - RL_HEARTBEAT_MS=500
+    - RL_LEADER_TIMEOUT_MS=3000
+    - RL_SYNC_WINDOW_MS=3000
+    - RL_DEFAULT_RETRY_AFTER_SEC=5
     - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
     - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
     - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
