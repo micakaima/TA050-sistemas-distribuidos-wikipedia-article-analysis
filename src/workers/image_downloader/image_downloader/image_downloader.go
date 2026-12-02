@@ -34,6 +34,7 @@ type Config struct {
 	UserAgent             string
 	TimeLimit             int
 	StorageDir            string
+	StorageRead           bool
 	StorageWrite          bool
 	HeartbeatPort         string
 	ShowHeartbeatLogs     bool
@@ -130,6 +131,7 @@ func New(config Config) (*ImageDownloaderWorker, error) {
 		UserAgent:                 config.UserAgent,
 		TimeLimit:                 config.TimeLimit,
 		StorageDir:                config.StorageDir,
+		StorageRead:               config.StorageRead,
 		StorageWrite:              config.StorageWrite,
 		Gate:                      rateCoordinator,
 		DefaultRetryAfter:         time.Duration(rl.DefaultRetryAfterSec) * time.Second,

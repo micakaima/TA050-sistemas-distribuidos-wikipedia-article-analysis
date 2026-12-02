@@ -22,6 +22,7 @@ func newTestDownloader(t *testing.T, storageDir string) *Downloader {
 		UserAgent:     "TestAgent",
 		TimeLimit:     2,
 		StorageDir:    storageDir,
+		StorageRead:   true,
 	})
 	if err != nil {
 		t.Fatalf("Failed to create downloader: %v", err)
@@ -78,7 +79,7 @@ func TestDownloadBatch_LocalFallback(t *testing.T) {
 	defer ts.Close()
 
 	storageDir := t.TempDir()
-	storage, err := NewImageStorage(storageDir, true)
+	storage, err := NewImageStorage(storageDir, true, true)
 	if err != nil {
 		t.Fatalf("Failed to create storage: %v", err)
 	}
@@ -191,7 +192,7 @@ func TestDownloadBatch_InterruptedDoesNotUseFallback(t *testing.T) {
 	defer ts.Close()
 
 	storageDir := t.TempDir()
-	storage, err := NewImageStorage(storageDir, true)
+	storage, err := NewImageStorage(storageDir, true, true)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -52,8 +52,10 @@ type DownloaderConfig struct {
 	UserAgent     string
 	TimeLimit     int
 	StorageDir    string
+	// Si es true, se lee el storage: fallback si la API falla y resolucion sin esperar durante
+	// una pausa por rate limit. Si es false, el storage se ignora al resolver imagenes.
+	StorageRead bool
 	// Si es true, las respuestas definitivas de la API (200 y 404) se guardan en StorageDir.
-	// La lectura del storage (fallback y durante pausas) esta siempre activa.
 	StorageWrite bool
 	// Gate coordina el rate limit entre nodos. Si es nil, el Downloader se coordina solo.
 	Gate RateGate
@@ -76,7 +78,7 @@ type Downloader struct {
 }
 
 func NewDownloader(config DownloaderConfig) (*Downloader, error) {
-	storage, err := NewImageStorage(config.StorageDir, config.StorageWrite)
+	storage, err := NewImageStorage(config.StorageDir, config.StorageRead, config.StorageWrite)
 	if err != nil {
 		return nil, err
 	}

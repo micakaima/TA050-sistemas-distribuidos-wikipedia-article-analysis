@@ -257,6 +257,7 @@ def rate_limit_env(config):
         "SIMULATED_429_PROB": config["simulated_429_prob"],
         "SIMULATED_RETRY_AFTER_SEC": config["simulated_retry_after_sec"],
         "RL_MAX_PAUSE_SEC": config["rl_max_pause_sec"],
+        "STORAGE_READ": str(config["storage_read"]).lower(),
         "STORAGE_WRITE": str(config["storage_write"]).lower(),
     }
     env = [f"{key}=${{{key}:-{value}}}" for key, value in tunables.items()]

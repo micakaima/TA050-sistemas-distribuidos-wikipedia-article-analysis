@@ -36,10 +36,13 @@ const (
 // .tmp huerfano, nunca un archivo truncado con el nombre final.
 type ImageStorage struct {
 	dir   string
+	read  bool
 	write bool
 }
 
-func NewImageStorage(dir string, write bool) (*ImageStorage, error) {
+// read habilita Load (fallback y lectura durante pausas); write habilita los Save.
+// Son independientes: con read=false el storage se ignora al resolver imagenes.
+func NewImageStorage(dir string, read, write bool) (*ImageStorage, error) {
 	if dir == "" {
 		return nil, fmt.Errorf("%s Storage directory is required", InternalErrorPrefix)
 	}
@@ -50,8 +53,9 @@ func NewImageStorage(dir string, write bool) (*ImageStorage, error) {
 	if err != nil || !info.IsDir() {
 		return nil, fmt.Errorf("%s invalid storage directory %s", InternalErrorPrefix, dir)
 	}
-	s := &ImageStorage{dir: dir, write: write}
+	s := &ImageStorage{dir: dir, read: read, write: write}
 	s.removeOrphanTmps()
+	slog.Info("Image storage configured", "dir", dir, "read", read, "write", write)
 	return s, nil
 }
 
@@ -60,7 +64,11 @@ func (s *ImageStorage) basePath(imageURL string) string {
 }
 
 // Load busca la respuesta guardada para imageURL. Una imagen vacia se ignora (no es valida).
+// Con la lectura deshabilitada siempre devuelve StoredNone.
 func (s *ImageStorage) Load(imageURL string) ([]byte, StoredKind) {
+	if !s.read {
+		return nil, StoredNone
+	}
 	base := s.basePath(imageURL)
 	if data, err := os.ReadFile(base + imageFileExt); err == nil && len(data) > 0 {
 		return data, StoredImage

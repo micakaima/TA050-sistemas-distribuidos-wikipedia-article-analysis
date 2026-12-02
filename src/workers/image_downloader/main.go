@@ -72,13 +72,15 @@ func loadConfig() (image_downloader.Config, error) {
 		return image_downloader.Config{}, errors.New("STORAGE_DIR environment variable is required")
 	}
 
-	// Opcional (default true): guardar en el storage las respuestas definitivas de la API.
-	storageWrite := true
-	if raw := os.Getenv("STORAGE_WRITE"); raw != "" {
-		storageWrite, err = strconv.ParseBool(raw)
-		if err != nil {
-			return image_downloader.Config{}, errors.New("STORAGE_WRITE must be a boolean (true/false)")
-		}
+	// Opcionales (default true): leer el storage (fallback y pausas) y guardar en el las
+	// respuestas definitivas de la API. Son independientes entre si.
+	storageRead, err := optionalBool("STORAGE_READ", true)
+	if err != nil {
+		return image_downloader.Config{}, err
+	}
+	storageWrite, err := optionalBool("STORAGE_WRITE", true)
+	if err != nil {
+		return image_downloader.Config{}, err
 	}
 
 	heartbeatPort := os.Getenv("HEART_BEAT_PORT")
@@ -116,11 +118,24 @@ func loadConfig() (image_downloader.Config, error) {
 		UserAgent:             userAgent,
 		TimeLimit:             timeLimit,
 		StorageDir:            storageDir,
+		StorageRead:           storageRead,
 		StorageWrite:          storageWrite,
 		HeartbeatPort:         heartbeatPort,
 		ShowHeartbeatLogs:     showHeartbeatLogs,
 		RateLimit:             rateLimit,
 	}, nil
+}
+
+func optionalBool(name string, def bool) (bool, error) {
+	raw := os.Getenv(name)
+	if raw == "" {
+		return def, nil
+	}
+	value, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("%s must be a boolean (true/false)", name)
+	}
+	return value, nil
 }
 
 func requiredInt(name string) (int, error) {

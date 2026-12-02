@@ -37,6 +37,7 @@
         "time_limit": 30,
         "storage_dir": "/app/storage/image_downloader",
         "storage_host_dir": "./data/storage/images",
+        "storage_read": true,
         "storage_write": true
     },
     "health_checking": {
