@@ -10,9 +10,9 @@ import (
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 
 	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
-	aggregator "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/logic/aggregator"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	qresults "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/querys_results"
+	aggregator "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/workers/result_aggregator"
 )
 
 func loadConfig() (aggregator.Config[*qresults.WordFrequency], error) {

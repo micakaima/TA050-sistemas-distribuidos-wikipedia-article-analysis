@@ -1,7 +1,6 @@
 package election
 
 import (
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -48,7 +47,7 @@ func (r *HeartbeatResponder) Start() error {
 	defer r.mutex.Unlock()
 
 	if !r.running.CompareAndSwap(false, true) {
-		return errors.New("Health Responder already running")
+		return fmt.Errorf(HRAlreadyRunning)
 	}
 
 	conn, err := net.ListenUDP("udp", r.addr)

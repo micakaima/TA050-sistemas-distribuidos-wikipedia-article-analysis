@@ -1,14 +1,14 @@
 package leaderelection
 
 import (
-	r "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/leader_election/peer_registry"
-	external "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/external/codec"
-	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"time"
+
+	r "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/leader_election/peer_registry"
+	external "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/external/codec"
+	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 )
 
 func (m *BullyManager) connectToPeer(id int, connectionAttempts int) (*r.PeerLink, bool, error) {
@@ -31,7 +31,7 @@ func (m *BullyManager) connectToPeer(id int, connectionAttempts int) (*r.PeerLin
 		peerLink, accepted := m.peerRegistry.SetOrReplaceLink(m.config.Id, id, conn, false)
 		return peerLink, accepted, nil
 	}
-	return nil, false, errors.New("Could not connect to Peer")
+	return nil, false, fmt.Errorf(ConnectionError)
 }
 
 func (m *BullyManager) acceptPeerConnections() {
@@ -67,7 +67,7 @@ func readPeerHello(conn net.Conn) (int, error) {
 		return -1, err
 	}
 	if msgCode != external.Hello {
-		return -1, errors.New("Unexpected Message Type")
+		return -1, fmt.Errorf(UnexpectedMsgError)
 	}
 	peerId, err := external.ReadHello(conn)
 	if err != nil {

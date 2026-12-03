@@ -1,7 +1,6 @@
 package leaderelection
 
 import (
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -75,7 +74,7 @@ func (m *BullyManager) doWithReconnect(peerId int, fn func(*r.PeerLink) error) e
 	targetLink, ok := m.peerRegistry.GetLink(peerId)
 	if !ok || targetLink == nil {
 		slog.Error("Peer link unavailable after reconnect")
-		return errors.New("Peer link unavailable")
+		return fmt.Errorf(PeerLinkUnavailable)
 	}
 	return fn(targetLink)
 }

@@ -1,24 +1,22 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
-	download "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/logic"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	qresult "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/querys_results"
 	article "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/raw_article"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/record"
+	img "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/workers/image_downloader/image_downloader"
 
 	"github.com/bbalet/stopwords"
 	"github.com/parquet-go/parquet-go"
@@ -103,7 +101,7 @@ func solveQ1ToQ2(records []record.Record, outputDir string, maxConcurrentImageDo
 	outputPathQ1 := filepath.Join(outputDir, QUERY1_OUTPUT_FILENAME)
 	saveQ1Result(outputPathQ1, english2020Articles)
 
-	obtainBio2020Articles, err := obtainBio2020Articles(records, maxConcurrentImageDownloads)
+	obtainBio2020Articles, err := obtainBio2020Articles(records)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -242,84 +240,13 @@ func obtainEnglish2020Articles(records []record.Record) []qresult.English2020Art
 	return english2020Articles
 }
 
-func requestBytesHelper(client *http.Client, targetUrl string, maxRetries int, userAgent string, articleID int) ([]byte, int, error) {
-	for attempt := 0; attempt < maxRetries; attempt++ {
-		req, err := http.NewRequest(http.MethodGet, targetUrl, nil)
-		if err != nil {
-			return nil, 0, err
-		}
-		req.Header.Set("User-Agent", userAgent)
-
-		resp, err := client.Do(req)
-		if err != nil {
-			if attempt < maxRetries-1 {
-				time.Sleep(time.Duration(1<<uint(attempt))*time.Second + time.Duration(articleID%500)*time.Millisecond)
-				continue
-			}
-			return nil, 0, err
-		}
-
-		body, err := io.ReadAll(resp.Body)
-		statusCode := resp.StatusCode
-		resp.Body.Close()
-
-		if statusCode == http.StatusOK && err == nil {
-			return body, statusCode, nil
-		}
-
-		if statusCode == http.StatusNotFound {
-			return nil, statusCode, fmt.Errorf(download.ExternalAPIError, download.Error404Error)
-		}
-
-		if statusCode == http.StatusTooManyRequests {
-			retryAfter := resp.Header.Get("Retry-After")
-			sec, err := strconv.Atoi(retryAfter)
-			if err == nil && sec > 0 {
-				if sec > 10 {
-					return nil, statusCode, fmt.Errorf("rate limited (retry-after %d)", sec)
-				}
-				time.Sleep(time.Duration(sec) * time.Second)
-				continue
-			}
-		}
-
-		if attempt < maxRetries-1 {
-			time.Sleep(time.Duration(1<<uint(attempt))*time.Second + time.Duration(articleID%500)*time.Millisecond)
-			continue
-		}
-		return nil, statusCode, fmt.Errorf("HTTP status %d", statusCode)
-	}
-	return nil, 0, errors.New("max retries exceeded")
-}
-
-func fetchCandidateImage(client *http.Client, cand *messages.ImageCandidate, maxRetries int, userAgent string) ([]byte, string) {
-	id, err := strconv.Atoi(cand.ArticleID)
-	if err != nil {
-		return nil, download.InternalErrorPrefix
-	}
-
-	if cand.ImageURL == "" {
-		return nil, fmt.Errorf(download.ExternalAPIError, download.MissingImageURLError).Error()
-	}
-
-	body, status, err := requestBytesHelper(client, cand.ImageURL, maxRetries, userAgent, id)
-	if status == http.StatusOK && err == nil && len(body) > 0 {
-		return body, ""
-	}
-	if err != nil && status == http.StatusNotFound {
-		return nil, err.Error()
-	}
-
-	return nil, fmt.Errorf(download.ExternalAPIError, download.FailedAllAttemptsError).Error()
-}
-
-func obtainBio2020Articles(records []record.Record, maxConcurrentImageDownloads int) ([]qresult.ImageArticle, error) {
-	candidates := make([]*messages.ImageCandidate, 0)
+func obtainBio2020Articles(records []record.Record) ([]qresult.ImageArticle, error) {
+	candidates := messages.NewEmptyImageCandidateBatch(0)
 	for _, r := range records {
 		year := time.UnixMilli(r.DateModified).UTC().Year()
 		sections := strings.ToLower(r.Sections)
 		if year <= SPLITTER_YEAR && (strings.Contains(sections, "biography") || strings.Contains(sections, "biographie")) {
-			candidates = append(candidates, &messages.ImageCandidate{
+			candidates.Add(&messages.ImageCandidate{
 				ArticleID: r.ArticleID,
 				ImageURL:  r.Image.ContentURL,
 				Name:      r.Name,
@@ -328,35 +255,31 @@ func obtainBio2020Articles(records []record.Record, maxConcurrentImageDownloads 
 		}
 	}
 
-	bio2020Articles := make([]qresult.ImageArticle, len(candidates))
-	sem := make(chan struct{}, maxConcurrentImageDownloads)
-	rateLimiter := time.NewTicker(250 * time.Millisecond)
-	defer rateLimiter.Stop()
-	var wg sync.WaitGroup
-
-	client := &http.Client{Timeout: 10 * time.Second}
-	userAgent := "Wikipedia-Article-Analysis/1.0"
-
-	for i, cand := range candidates {
-		wg.Add(1)
-		go func(idx int, c *messages.ImageCandidate) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-
-			imgBytes, errStr := fetchCandidateImage(client, c, 3, userAgent)
-			bio2020Articles[idx] = qresult.ImageArticle{
-				ArticleID:  c.ArticleID,
-				Name:       c.Name,
-				URL:        c.URL,
-				ImageBytes: imgBytes,
-				Error:      errStr,
-			}
-		}(i, cand)
-		<-rateLimiter.C
+	bio2020Articles := make([]qresult.ImageArticle, candidates.Len())
+	downloaderConfig := img.DownloaderConfig{
+		MaxRetries:        3,
+		ClientTimeout:     10,
+		UserAgent:         "Wikipedia-Article-Analysis/1.0",
+		TimeLimit:         30,
+		StorageDir:        "./data/storage/images",
+		StorageRead:       true,
+		StorageWrite:      false,
+		DefaultRetryAfter: 5,
+	}
+	downloader, err := img.NewDownloader(downloaderConfig)
+	if err != nil {
+		fmt.Println("Error while configuring Downloader")
+		return bio2020Articles, err
 	}
 
-	wg.Wait()
+	ctx := context.Background()
+	q2Result, err := downloader.DownloadBatch(ctx, candidates)
+	if err != nil {
+		return nil, fmt.Errorf("downloading images: %w", err)
+	}
+	for _, imgArt := range q2Result.ResultArticles.Items {
+		bio2020Articles = append(bio2020Articles, *imgArt)
+	}
 	return bio2020Articles, nil
 }
 

@@ -7,11 +7,11 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/pipeline"
 
 	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
-	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/logic"
 	generic "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/generic"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
@@ -161,7 +161,7 @@ func (w *YearFilterWorker) process(msg middleware.Message) ([]pipeline.Output, e
 		return nil, err
 	}
 
-	englishCandidates, bioCandidates := logic.FilterYearCandidates(*batch, w.year)
+	englishCandidates, bioCandidates := filterYearCandidates(*batch, w.year)
 	var outputs []pipeline.Output
 
 	// Agrupar EnglishCandidate por target node
@@ -216,6 +216,33 @@ func (w *YearFilterWorker) eofTargets(uint64) []pipeline.Target {
 		targets = append(targets, pipeline.Target{Exchange: w.outputExchangeBio, Key: utils.GenerateRoutingKey(w.bioFilterPrefix, n)})
 	}
 	return targets
+}
+
+func filterYearCandidates(candidates generic.Batch[*messages.YearCandidate], year int) (generic.Batch[*messages.EnglishCandidate], generic.Batch[*messages.BioCandidate]) {
+	englishCandidates := messages.NewEmptyEnglishCandidateBatch(candidates.Len())
+	bioCandidates := messages.NewEmptyBioCandidateBatch(candidates.Len())
+	limitYear := time.Date(year+1, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+
+	for _, candidate := range candidates.Items {
+		if candidate.DateModified >= limitYear {
+			continue
+		}
+		englishCandidates.Add(&messages.EnglishCandidate{
+			ArticleID:    candidate.ArticleID,
+			DateModified: candidate.DateModified,
+			InLanguage:   candidate.InLanguage,
+			URL:          candidate.URL,
+		})
+		bioCandidates.Add(&messages.BioCandidate{
+			ArticleID: candidate.ArticleID,
+			ImageURL:  candidate.ImageURL,
+			Name:      candidate.Name,
+			Sections:  candidate.Sections,
+			URL:       candidate.URL,
+		})
+	}
+
+	return englishCandidates, bioCandidates
 }
 
 func getNodeName(id int) string {

@@ -376,6 +376,7 @@ def generate_shared_words_aggregator_containers(docker_compose, config):
                 f"Q3_AGGREGATOR_AMOUNT={config['cant_q3_aggregators']}",
                 "MOM_HOST=rabbitmq",
                 "MOM_PORT=5672",
+                f"RESULT_BATCH_SIZE={config["shared_words_aggregator_batch_size"]}",
                 f"VOCABULARY_EXTRACTOR_AMOUNT={config['cant_vocabulary_extractors']}",
                 f"HEART_BEAT_PORT={config["heartbeat_port"]}",
                 f"SHOW_HEARTBEAT_LOGS={config["show_heartbeat_logs"]}",

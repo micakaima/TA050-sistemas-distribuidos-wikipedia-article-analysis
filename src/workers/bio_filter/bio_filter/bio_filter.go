@@ -5,13 +5,13 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/pipeline"
 
 	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
-	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/logic"
 	generic "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/generic"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
@@ -135,7 +135,7 @@ func (w *BioFilterWorker) process(msg middleware.Message) ([]pipeline.Output, er
 	if err != nil {
 		return nil, err
 	}
-	result := logic.FilterBioCandidates(*batch)
+	result := filterBioCandidates(*batch)
 
 	// Agrupar ImageCandidate por target node
 	imagesByNode := make(map[int]generic.Batch[*messages.ImageCandidate])
@@ -166,6 +166,22 @@ func (w *BioFilterWorker) eofTargets(uint64) []pipeline.Target {
 		targets = append(targets, pipeline.Target{Exchange: w.outputExchange, Key: utils.GenerateRoutingKey(w.imageDownloaderPrefix, n)})
 	}
 	return targets
+}
+
+func filterBioCandidates(candidates generic.Batch[*messages.BioCandidate]) generic.Batch[*messages.ImageCandidate] {
+	filtered := messages.NewEmptyImageCandidateBatch(candidates.Len())
+	for _, candidate := range candidates.Items {
+		sectionsLower := strings.ToLower(candidate.Sections)
+		if strings.Contains(sectionsLower, "biography") || strings.Contains(sectionsLower, "biographie") {
+			filtered.Add(&messages.ImageCandidate{
+				ArticleID: candidate.ArticleID,
+				ImageURL:  candidate.ImageURL,
+				Name:      candidate.Name,
+				URL:       candidate.URL,
+			})
+		}
+	}
+	return filtered
 }
 
 func getNodeName(id int) string {

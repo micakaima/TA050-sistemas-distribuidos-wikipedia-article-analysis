@@ -42,6 +42,11 @@ func loadConfig() (aggregator.SharedWordsAggregatorConfig, error) {
 		return aggregator.SharedWordsAggregatorConfig{}, fmt.Errorf(errors.ConfigSetupError, "Q3_AGGREGATOR_AMOUNT")
 	}
 
+	resultBatchSize, err := strconv.Atoi(os.Getenv("RESULT_BATCH_SIZE"))
+	if err != nil {
+		return aggregator.SharedWordsAggregatorConfig{}, fmt.Errorf(errors.ConfigSetupError, "RESULT_BATCH_SIZE")
+	}
+
 	vocabularyExtractorAmount := 1
 	if amountStr := os.Getenv("VOCABULARY_EXTRACTOR_AMOUNT"); amountStr != "" {
 		if val, err := strconv.Atoi(amountStr); err == nil && val > 0 {
@@ -73,6 +78,7 @@ func loadConfig() (aggregator.SharedWordsAggregatorConfig, error) {
 		SharedWordsAggregatorPrefix: sharedWordsAggregatorPrefix,
 		Q3AggregatorPrefix:          q3AggregatorPrefix,
 		Q3AggregatorAmount:          q3AggregatorAmount,
+		ResultBatchSize:             resultBatchSize,
 		VocabularyExtractorAmount:   vocabularyExtractorAmount,
 		HeartbeatPort:               heartbeatPort,
 		ShowHeartbeatLogs:           showHeartbeatLogs,

@@ -14,7 +14,6 @@ func WriteHello(writer io.Writer, id int) error {
 	return safeio.SendAll(writer, result)
 }
 
-// Lee un mensaje Hello.
 func ReadHello(reader io.Reader) (int, error) {
 	id, err := utils.ReadUint32(reader)
 	if err != nil {

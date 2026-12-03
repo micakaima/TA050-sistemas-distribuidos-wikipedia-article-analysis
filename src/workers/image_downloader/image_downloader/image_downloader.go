@@ -13,7 +13,6 @@ import (
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/pipeline"
 
 	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
-	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/logic"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
@@ -63,7 +62,7 @@ type ImageDownloaderWorker struct {
 	node               *pipeline.Node
 	inputExchange      middleware.Middleware
 	outputExchange     middleware.ExchangeMiddleware
-	downloader         *logic.Downloader
+	downloader         *Downloader
 	maxDownloadRetries int
 	clientTimeout      int
 	userAgent          string
@@ -71,9 +70,8 @@ type ImageDownloaderWorker struct {
 	q2AggregatorAmount int
 	heartbeatResponder *hc.HeartbeatResponder
 	rateCoordinator    *ratecoordinator.RateCoordinator
-	// ctx se cancela al recibir SIGTERM: libera a un batch bloqueado esperando la pausa del lider.
-	ctx    context.Context
-	cancel context.CancelFunc
+	ctx                context.Context
+	cancel             context.CancelFunc
 }
 
 func New(config Config) (*ImageDownloaderWorker, error) {
@@ -123,7 +121,7 @@ func New(config Config) (*ImageDownloaderWorker, error) {
 		return nil, err
 	}
 
-	downloader, err := logic.NewDownloader(logic.DownloaderConfig{
+	downloader, err := NewDownloader(DownloaderConfig{
 		MaxRetries:        config.MaxDownloadRetries,
 		ClientTimeout:     config.ClientTimeout,
 		UserAgent:         config.UserAgent,

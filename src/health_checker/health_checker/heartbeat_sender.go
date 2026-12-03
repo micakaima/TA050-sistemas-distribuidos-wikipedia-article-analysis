@@ -1,7 +1,6 @@
 package election
 
 import (
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -57,7 +56,7 @@ func (s *HeartbeatSender) Start() error {
 	defer s.mutex.Unlock()
 
 	if !s.running.CompareAndSwap(false, true) {
-		return errors.New("Health Sender already running")
+		return fmt.Errorf(HSAlreadyRunning)
 	}
 	conns := make(map[string]Target, len(s.targetHosts))
 	for _, t := range s.targetHosts {
@@ -156,10 +155,10 @@ func (s *HeartbeatSender) sendSingleHeartbeat(target Target, nodeName string) er
 	}
 	if !(remoteAddr.IP.Equal(target.addr.IP) && remoteAddr.Port == target.addr.Port) || !(recvPkt.SenderName == nodeName) {
 		s.refreshAllTargetsAddr()
-		return errors.New("Unexpected repliant")
+		return fmt.Errorf(UnexpectedRepliant)
 	}
 	if recvPkt.MsgCode != external.Ack {
-		return errors.New("Unexpected Message Code")
+		return fmt.Errorf(UnexpectedMsgCode)
 	}
 	if s.showHeartbeatLogs {
 		slog.Info(fmt.Sprintf("[LEADER] Sent Heartbeat message to: %s", nodeName))

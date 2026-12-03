@@ -14,7 +14,6 @@ func WriteHeartbeat(writer io.Writer, id uint32) error {
 	return safeio.SendAll(writer, result)
 }
 
-// Lee un mensaje Heartbeat.
 func ReadHeartbeat(reader io.Reader) (uint32, error) {
 	id, err := utils.ReadUint32(reader)
 	if err != nil {

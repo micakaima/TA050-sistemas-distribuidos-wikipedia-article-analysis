@@ -1,4 +1,4 @@
-package logic
+package image_downloader
 
 import (
 	"errors"

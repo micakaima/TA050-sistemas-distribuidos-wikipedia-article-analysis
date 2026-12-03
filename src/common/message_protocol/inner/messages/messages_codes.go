@@ -24,7 +24,5 @@ const (
 	PartialTopCandidateCode
 	TopWordsPartialCode
 	Q5ResultCode
-	// AbortCode viaja por el exchange de control: el cliente se desconectó o su gateway
-	// cayó, y cada nodo debe descartar su estado. Lleva el cuerpo vacío.
 	AbortCode
 )

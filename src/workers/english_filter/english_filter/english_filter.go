@@ -11,9 +11,10 @@ import (
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/pipeline"
 
 	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
-	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/logic"
+	generic "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/generic"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
+	qresults "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/querys_results"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 	hc "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/health_checker/health_checker"
 )
@@ -134,7 +135,7 @@ func (w *EnglishFilterWorker) process(msg middleware.Message) ([]pipeline.Output
 	if err != nil {
 		return nil, err
 	}
-	result := logic.FilterEnglishCandidates(*batch)
+	result := filterEnglishCandidates(*batch)
 	target := w.q1Target(msg.ClientID)
 	out, err := pipeline.NewOutput(target.Exchange, target.Key, messages.Q1ResultCode, &result)
 	if err != nil {
@@ -150,6 +151,16 @@ func (w *EnglishFilterWorker) q1Target(clientID uint64) pipeline.Target {
 
 func (w *EnglishFilterWorker) eofTargets(clientID uint64) []pipeline.Target {
 	return []pipeline.Target{w.q1Target(clientID)}
+}
+
+func filterEnglishCandidates(candidates generic.Batch[*messages.EnglishCandidate]) qresults.Q1Result {
+	results := qresults.NewEmptyEnglish2020ArticleBatch(0)
+	for _, candidate := range candidates.Items {
+		if candidate.InLanguage == "en" {
+			results.Add(&qresults.English2020Article{ArticleID: candidate.ArticleID, DateModified: candidate.DateModified, URL: candidate.URL})
+		}
+	}
+	return qresults.Q1Result{ResultArticles: results}
 }
 
 func getNodeName(id int) string {

@@ -7,6 +7,7 @@ import (
 	utils "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/utils"
 )
 
+// Envía un mensaje Coordinator. Recibe el ID del nodo que se postula.
 func WriteCoordinator(writer io.Writer, id uint32) error {
 	result := []byte{byte(Coordinator)}
 	result = append(result, utils.SerializeUint32(id)...)

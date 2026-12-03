@@ -27,6 +27,7 @@ type SharedWordsAggregatorConfig struct {
 	Q3AggregatorPrefix          string
 	Q3AggregatorAmount          int
 	VocabularyExtractorAmount   int
+	ResultBatchSize             int
 	HeartbeatPort               string
 	ShowHeartbeatLogs           bool
 	Persistence                 nodeconfig.Persistence
@@ -38,6 +39,7 @@ type SharedWordsAggregatorWorker struct {
 	outputExchange     middleware.ExchangeMiddleware
 	q3AggregatorPrefix string
 	q3AggregatorAmount int
+	resultBatchSize    int
 	heartbeatResponder *hc.HeartbeatResponder
 }
 
@@ -138,8 +140,6 @@ func (w *SharedWordsAggregatorWorker) handleMessage(msg middleware.Message, ack,
 	w.node.Handle(msg, ack, nack)
 }
 
-const resultBatchSize = 1000
-
 func (w *SharedWordsAggregatorWorker) validate(msg middleware.Message) ([]pipeline.Output, error) {
 	_, err := messages.SharedWordCandidateBatchFromBytes(msg.Body)
 	return nil, err
@@ -154,7 +154,7 @@ func (w *SharedWordsAggregatorWorker) finish(clientID uint64, data pipeline.Repl
 		return nil, err
 	}
 
-	chunks := slices.Collect(slices.Chunk(words, resultBatchSize))
+	chunks := slices.Collect(slices.Chunk(words, w.resultBatchSize))
 	if len(chunks) == 0 {
 		chunks = [][]string{nil}
 	}

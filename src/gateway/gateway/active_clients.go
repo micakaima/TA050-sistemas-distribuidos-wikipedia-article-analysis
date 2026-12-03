@@ -1,7 +1,7 @@
 package gateway
 
 import (
-	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -51,7 +51,7 @@ func loadActiveClients(dir string, fsync bool) (*activeClients, []uint64, error)
 		case clientEnded:
 			delete(open, clientID)
 		default:
-			return errors.New("unknown active client record")
+			return fmt.Errorf(UnknownClientRecord)
 		}
 		return nil
 	})

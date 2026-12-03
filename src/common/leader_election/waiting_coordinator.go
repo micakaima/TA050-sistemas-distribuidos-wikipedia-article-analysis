@@ -99,8 +99,7 @@ func (r *WaitingCoordinatorRole) coordinatorCameEarly() bool {
 }
 
 func (r *WaitingCoordinatorRole) randomElectionIdleTime() time.Duration {
-	pasos := rand.IntN(8)
-	return time.Duration(r.b.config.InitialWaitSec)*time.Second + time.Duration(pasos)*200*time.Millisecond
+	return time.Duration(r.b.config.InitialWaitSec)*time.Second + time.Duration(rand.IntN(8))*200*time.Millisecond
 }
 
 func (r *WaitingCoordinatorRole) isStopped() bool {

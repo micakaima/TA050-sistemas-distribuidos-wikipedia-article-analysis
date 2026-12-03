@@ -23,11 +23,12 @@
         "cant_health_checkers": 3
     },
     "connection": {
-        "connection_attempts": 5,
+        "connection_attempts": 10,
         "connection_attempts_delay_ms": 1000
     },
     "batch_sizes": {
         "client_batch_size": 50,
+        "shared_words_aggregator_batch_size": 1000,
         "above_average_filter_batch_size": 1000
     },
     "download": {
@@ -37,6 +38,7 @@
         "time_limit": 30,
         "storage_dir": "/app/storage/image_downloader",
         "storage_host_dir": "./data/storage/images",
+        "storage_read": true,
         "storage_write": true
     },
     "health_checking": {
