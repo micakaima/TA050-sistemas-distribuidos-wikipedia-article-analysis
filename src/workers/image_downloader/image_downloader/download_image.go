@@ -226,12 +226,14 @@ func (d *Downloader) DownloadBatch(ctx context.Context, records generic.Batch[*m
 			continue
 		}
 
+		var apiErr error
 		if r.ImageURL == "" {
 			result.Error = fmt.Errorf(ExternalAPIError, MissingImageURLError).Error()
 			results.Add(result)
 			continue
 		} else {
-			imageBytes, apiErr := d.requestBytesFromAPI(ctx, r.ImageURL, id)
+			var imageBytes []byte
+			imageBytes, apiErr = d.requestBytesFromAPI(ctx, r.ImageURL, id)
 			if errors.Is(apiErr, ErrInterrupted) {
 				return qresults.Q2Result{}, apiErr
 			}
@@ -251,7 +253,7 @@ func (d *Downloader) DownloadBatch(ctx context.Context, records generic.Batch[*m
 			results.Add(result)
 		} else {
 			slog.Error("Failed to download image and no fallback in storage", "article_id", r.ArticleID, "name", r.Name)
-			result.Error = ErrNotFound.Error()
+			result.Error = apiErr.Error()
 			results.Add(result)
 		}
 	}
