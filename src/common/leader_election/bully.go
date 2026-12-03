@@ -12,6 +12,8 @@ import (
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 )
 
+const eventChBufferSize = 64
+
 // BullyManager encapsula la logica de eleccion de lider.
 // Permite a un cluster de nodos del mismo tipo tener un nodo considerado lider, y
 // en caso de que este se caiga, el resto de nodos lo detecta y se elige un nuevo lider.
@@ -38,7 +40,7 @@ func NewBullyManager(config BullyConfig, hooks Hooks) (*BullyManager, error) {
 		hooks:        hooks,
 		listener:     listener,
 		peerRegistry: r.NewPeerRegistry(),
-		eventCh:      make(chan Event),
+		eventCh:      make(chan Event, eventChBufferSize),
 		done:         make(chan struct{}),
 	}
 	manager.leaderId.Store(-1)
