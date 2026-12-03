@@ -11,21 +11,25 @@ import (
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 )
 
+const peerDialTimeout = 1 * time.Second
+
 func (m *BullyManager) connectToPeer(id int, connectionAttempts int) (*r.PeerLink, bool, error) {
 	peerHost := ResolveHostName(m.config.NodePrefix, id)
-	for range connectionAttempts {
+	dialer := net.Dialer{Timeout: peerDialTimeout}
+	for attempt := range connectionAttempts {
 		if !m.running.Load() {
 			return nil, false, nil
 		}
-		conn, err := net.Dial("tcp", peerHost+":"+m.config.ElectionPort)
-		if err != nil {
-			slog.Warn(fmt.Sprintf("Retrying connection to %s...", peerHost))
+		if attempt > 0 {
 			time.Sleep(time.Duration(m.config.ConnectionAttemptsDelayMs) * time.Millisecond)
+		}
+		conn, err := dialer.Dial("tcp", peerHost+":"+m.config.ElectionPort)
+		if err != nil {
+			slog.Warn(fmt.Sprintf("Could not connect to %s (attempt %d/%d)", peerHost, attempt+1, connectionAttempts))
 			continue
 		}
 		if err := external.WriteHello(conn, m.config.Id); err != nil {
 			closeConn(conn)
-			time.Sleep(time.Duration(m.config.ConnectionAttemptsDelayMs) * time.Millisecond)
 			continue
 		}
 		peerLink, accepted := m.peerRegistry.SetOrReplaceLink(m.config.Id, id, conn, false)
