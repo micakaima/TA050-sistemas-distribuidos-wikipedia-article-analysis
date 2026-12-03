@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/workers/year_filter/year_filter"
 )
 
@@ -61,7 +62,24 @@ func loadConfig() (year_filter.Config, error) {
 		return year_filter.Config{}, fmt.Errorf("COLUMN_FILTER_AMOUNT environment variable is required and must be a number")
 	}
 
+	heartbeatPort := os.Getenv("HEART_BEAT_PORT")
+	if heartbeatPort == "" {
+		return year_filter.Config{}, errors.New("HEART_BEAT_PORT environment variable is required")
+	}
+
+	showHeartbeatLogsStr := os.Getenv("SHOW_HEARTBEAT_LOGS")
+	if showHeartbeatLogsStr == "" {
+		return year_filter.Config{}, errors.New("SHOW_HEARTBEAT_LOGS environment variable is required")
+	}
+	showHeartbeatLogs := showHeartbeatLogsStr == "True"
+
+	persistenceConfig, err := nodeconfig.LoadPersistence()
+	if err != nil {
+		return year_filter.Config{}, err
+	}
+
 	return year_filter.Config{
+		Persistence:         persistenceConfig,
 		Id:                  id,
 		MomHost:             momHost,
 		MomPort:             momPort,
@@ -72,6 +90,8 @@ func loadConfig() (year_filter.Config, error) {
 		BioFilterPrefix:     bioFilterPrefix,
 		Year:                year,
 		ColumnFilterAmount:  columnFilterAmount,
+		HeartbeatPort:       heartbeatPort,
+		ShowHeartbeatLogs:   showHeartbeatLogs,
 	}, nil
 }
 
@@ -90,4 +110,7 @@ func run() int {
 	return 0
 }
 
-func main() { os.Exit(run()) }
+func main() {
+	nodeconfig.SetupLogging()
+	os.Exit(run())
+}

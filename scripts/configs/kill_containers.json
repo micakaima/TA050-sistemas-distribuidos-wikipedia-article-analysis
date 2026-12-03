@@ -1,0 +1,7 @@
+{
+  "kill": [
+    "health_checker_2",
+    "health_checker_1"
+  ],
+  "signal": "KILL"
+}

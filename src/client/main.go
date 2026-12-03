@@ -7,17 +7,23 @@ import (
 	"strconv"
 
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/client/client"
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
+)
+
+const (
+	defaultSessionAttempts = 5
+	defaultMaxRetryDelayMs = 16000
 )
 
 func loadConfig() (client.ClientConfig, error) {
-	serverHost := os.Getenv("SERVER_HOST")
-	if serverHost == "" {
-		return client.ClientConfig{}, fmt.Errorf(client.ConfigSetupError, "SERVER_HOST")
+	loadBalancerHost := os.Getenv("LOAD_BALANCER_HOST")
+	if loadBalancerHost == "" {
+		return client.ClientConfig{}, fmt.Errorf(client.ConfigSetupError, "LOAD_BALANCER_HOST")
 	}
 
-	serverPort := os.Getenv("SERVER_PORT")
-	if serverPort == "" {
-		return client.ClientConfig{}, fmt.Errorf(client.ConfigSetupError, "SERVER_PORT")
+	loadBalancerPort := os.Getenv("LOAD_BALANCER_PORT")
+	if loadBalancerPort == "" {
+		return client.ClientConfig{}, fmt.Errorf(client.ConfigSetupError, "LOAD_BALANCER_PORT")
 	}
 
 	inputDir := os.Getenv("INPUT_DIR")
@@ -46,9 +52,25 @@ func loadConfig() (client.ClientConfig, error) {
 		return client.ClientConfig{}, fmt.Errorf(client.ConfigSetupError, "CONNECTION_ATTEMPTS_DELAY_MS")
 	}
 
+	sessionAttempts := defaultSessionAttempts
+	if value := os.Getenv("SESSION_ATTEMPTS"); value != "" {
+		if sessionAttempts, err = strconv.Atoi(value); err != nil {
+			return client.ClientConfig{}, fmt.Errorf(client.ConfigSetupError, "SESSION_ATTEMPTS")
+		}
+	}
+
+	maxRetryDelayMs := defaultMaxRetryDelayMs
+	if value := os.Getenv("MAX_RETRY_DELAY_MS"); value != "" {
+		if maxRetryDelayMs, err = strconv.Atoi(value); err != nil {
+			return client.ClientConfig{}, fmt.Errorf(client.ConfigSetupError, "MAX_RETRY_DELAY_MS")
+		}
+	}
+
 	return client.ClientConfig{
-		ServerHost:                serverHost,
-		ServerPort:                serverPort,
+		SessionAttempts:           sessionAttempts,
+		MaxRetryDelayMs:           maxRetryDelayMs,
+		LoadBalancerHost:          loadBalancerHost,
+		LoadBalancerPort:          loadBalancerPort,
 		InputDir:                  inputDir,
 		OutputDir:                 outputDir,
 		BatchSize:                 batchSize,
@@ -78,5 +100,6 @@ func run() int {
 }
 
 func main() {
+	nodeconfig.SetupLogging()
 	os.Exit(run())
 }

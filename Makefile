@@ -9,7 +9,13 @@ up:
 down:
 	docker compose -f docker-compose.yaml stop -t 5
 	docker compose -f docker-compose.yaml down -v --remove-orphans
+	$(MAKE) clean-state
 .PHONY: down
+
+# Los archivos de estado los crean los contenedores como root: se borran desde un contenedor.
+clean-state:
+	@if [ -d data/state ]; then docker run --rm -v "$(PWD)/data/state:/state" busybox:latest sh -c 'rm -rf /state/*'; fi
+.PHONY: clean-state
 
 logs:
 	docker compose -f docker-compose.yaml logs
@@ -58,6 +64,13 @@ benchmark:
 		python3 scripts/benchmark_runner.py --rows $(ROWS) --clients $(CLIENTS) --oracle $(ORACLE) --input-mode $(INPUT_MODE) --compose-file $(COMPOSE_FILE) --timeout $(TIMEOUT) $(EXTRA_ARGS); \
 	fi
 .PHONY: benchmark
+
+DUPLICATE_SEND_PROB_TEST ?= 0.2
+
+# Escenario de duplicación de mensajes: corre el benchmark y compara contra el oráculo.
+duplicate-test:
+	DUPLICATE_SEND_PROB=$(DUPLICATE_SEND_PROB_TEST) $(MAKE) benchmark
+.PHONY: duplicate-test
 
 prepare-expected:
 	@if [ -n "$(VOLUME)" ]; then \

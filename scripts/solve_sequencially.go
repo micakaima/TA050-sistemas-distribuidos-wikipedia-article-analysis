@@ -1,56 +1,87 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
-	download "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/logic"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	qresult "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/querys_results"
 	article "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/raw_article"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/record"
+	img "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/workers/image_downloader/image_downloader"
 
 	"github.com/bbalet/stopwords"
 	"github.com/parquet-go/parquet-go"
 )
 
 const (
-	PUNCTUATION_SYMBOLS    = "-.,():;!?[]{}'\""
-	SPLITTER_YEAR          = 2020
-	QUERY1_OUTPUT_FILENAME = "query_1_result.txt"
-	QUERY2_OUTPUT_FILENAME = "query_2_result.txt"
-	QUERY3_OUTPUT_FILENAME = "query_3_result.txt"
-	QUERY4_OUTPUT_FILENAME = "query_4_result.txt"
-	QUERY5_OUTPUT_FILENAME = "query_5_result.txt"
+	PUNCTUATION_SYMBOLS                    = "-.,():;!?[]{}'\""
+	SPLITTER_YEAR                          = 2020
+	QUERY1_OUTPUT_FILENAME                 = "query_1_result.txt"
+	QUERY2_OUTPUT_FILENAME                 = "query_2_result.txt"
+	QUERY3_OUTPUT_FILENAME                 = "query_3_result.txt"
+	QUERY4_OUTPUT_FILENAME                 = "query_4_result.txt"
+	QUERY5_OUTPUT_FILENAME                 = "query_5_result.txt"
+	DEFAULT_MAX_CONCURRENT_IMAGE_DOWNLOADS = 3
+	CONFIG_PATH                            = "./scripts/configs/solve_sequencially_config.json"
 )
 
-func parseArguments() (string, string, int, error) {
+type Config struct {
+	InputDir                    string `json:"inputDir"`
+	OutputDir                   string `json:"outputDir"`
+	NumRows                     int    `json:"numRows"`
+	MaxConcurrentImageDownloads int    `json:"maxConcurrentImageDownloads"`
+}
+
+func loadConfig(path string) (Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, fmt.Errorf("[ERROR] Could not read config file %q: %w", path, err)
+	}
+
+	var cfg Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return Config{}, fmt.Errorf("[ERROR] Invalid JSON in %q: %w", path, err)
+	}
+
+	if cfg.InputDir == "" || cfg.OutputDir == "" || cfg.NumRows <= 0 {
+		return Config{}, fmt.Errorf("[ERROR] Config file %q must define inputDir, outputDir, and positive numRows", path)
+	}
+
+	return cfg, nil
+}
+
+func parseArguments() (string, string, int, int, error) {
 	args := os.Args[1:]
+	if len(args) == 0 {
+		cfg, err := loadConfig(CONFIG_PATH)
+		if err != nil {
+			return "", "", 0, 0, err
+		}
+		return cfg.InputDir, cfg.OutputDir, cfg.NumRows, cfg.MaxConcurrentImageDownloads, nil
+	}
 	if len(args) != 3 {
-		return "", "", 0, fmt.Errorf("[ERROR] Not enough arguments: arg1=INPUT_DIR, arg2=OUTPUT_DIR, arg3=NUM_ROWS")
+		return "", "", 0, 0, fmt.Errorf("[ERROR] Not enough arguments: arg1=INPUT_DIR, arg2=OUTPUT_DIR, arg3=NUM_ROWS")
 	}
 	inputDir := args[0]
 	outputDir := args[1]
 	numRows, err := strconv.Atoi(args[2])
 	if err != nil {
-		return "", "", 0, fmt.Errorf("[ERROR] NUM_ROWS must be a valid number")
+		return "", "", 0, 0, fmt.Errorf("[ERROR] NUM_ROWS must be a valid number")
 	}
-	return inputDir, outputDir, numRows, nil
+	return inputDir, outputDir, numRows, DEFAULT_MAX_CONCURRENT_IMAGE_DOWNLOADS, nil
 }
 
 func main() {
-	inputDir, outputDir, numRows, err := parseArguments()
+	inputDir, outputDir, numRows, maxConcurrentImageDownloads, err := parseArguments()
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -61,11 +92,11 @@ func main() {
 		return
 	}
 
-	solveQ1ToQ2(records, outputDir)
+	solveQ1ToQ2(records, outputDir, maxConcurrentImageDownloads)
 	solveQ3ToQ5(records, numRows, outputDir)
 }
 
-func solveQ1ToQ2(records []record.Record, outputDir string) {
+func solveQ1ToQ2(records []record.Record, outputDir string, maxConcurrentImageDownloads int) {
 	english2020Articles := obtainEnglish2020Articles(records)
 	outputPathQ1 := filepath.Join(outputDir, QUERY1_OUTPUT_FILENAME)
 	saveQ1Result(outputPathQ1, english2020Articles)
@@ -209,146 +240,13 @@ func obtainEnglish2020Articles(records []record.Record) []qresult.English2020Art
 	return english2020Articles
 }
 
-const (
-	IMAGE_CACHE_DIR                = "data/cache/images"
-	MAX_CONCURRENT_IMAGE_DOWNLOADS = 3
-)
-
-type WikiSummaryResponse struct {
-	Thumbnail *struct {
-		Source string `json:"source"`
-	} `json:"thumbnail"`
-}
-
-func saveCachedFile(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmpPath := fmt.Sprintf("%s.tmp.%d", path, time.Now().UnixNano())
-	if err := os.WriteFile(tmpPath, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmpPath, path)
-}
-
-func requestBytesHelper(client *http.Client, targetUrl string, maxRetries int, userAgent string, articleID int) ([]byte, int, error) {
-	for attempt := 0; attempt < maxRetries; attempt++ {
-		req, err := http.NewRequest(http.MethodGet, targetUrl, nil)
-		if err != nil {
-			return nil, 0, err
-		}
-		req.Header.Set("User-Agent", userAgent)
-
-		resp, err := client.Do(req)
-		if err != nil {
-			if attempt < maxRetries-1 {
-				time.Sleep(time.Duration(1<<uint(attempt))*time.Second + time.Duration(articleID%500)*time.Millisecond)
-				continue
-			}
-			return nil, 0, err
-		}
-
-		body, err := io.ReadAll(resp.Body)
-		statusCode := resp.StatusCode
-		resp.Body.Close()
-
-		if statusCode == http.StatusOK && err == nil {
-			return body, statusCode, nil
-		}
-
-		if statusCode == http.StatusNotFound {
-			return nil, statusCode, nil
-		}
-
-		if statusCode == http.StatusTooManyRequests {
-			retryAfter := resp.Header.Get("Retry-After")
-			sec, err := strconv.Atoi(retryAfter)
-			if err == nil && sec > 0 {
-				if sec > 10 {
-					return nil, statusCode, fmt.Errorf("rate limited (retry-after %d)", sec)
-				}
-				time.Sleep(time.Duration(sec) * time.Second)
-				continue
-			}
-		}
-
-		if attempt < maxRetries-1 {
-			time.Sleep(time.Duration(1<<uint(attempt))*time.Second + time.Duration(articleID%500)*time.Millisecond)
-			continue
-		}
-		return nil, statusCode, fmt.Errorf("HTTP status %d", statusCode)
-	}
-	return nil, 0, errors.New("max retries exceeded")
-}
-
-func fetchCandidateImage(client *http.Client, cand *messages.ImageCandidate, maxRetries int, userAgent string) ([]byte, string, bool) {
-	id, err := strconv.Atoi(cand.ArticleID)
-	if err != nil {
-		return nil, download.InternalErrorPrefix, true
-	}
-
-	// 1. Si viene con ImageURL en el dataset, intentar descargarla
-	if cand.ImageURL != "" {
-		body, status, err := requestBytesHelper(client, cand.ImageURL, maxRetries, userAgent, id)
-		if status == http.StatusOK && err == nil && len(body) > 0 {
-			return body, "", false
-		}
-	}
-
-	// 2. Consultar la API REST de Wikipedia
-	splittedURL := strings.Split(cand.URL, "/wiki/")
-	if len(splittedURL) != 2 {
-		return nil, download.InternalErrorPrefix, true
-	}
-	title := splittedURL[1]
-	language := "en"
-	if strings.Contains(cand.URL, ".fr.wikipedia.org") {
-		language = "fr"
-	}
-	apiURL := fmt.Sprintf("https://%s.wikipedia.org/api/rest_v1/page/summary/%s", language, url.PathEscape(title))
-
-	body, status, err := requestBytesHelper(client, apiURL, maxRetries, userAgent, id)
-	if status == http.StatusNotFound {
-		// La página no existe en Wikipedia (404 definitivo)
-		return nil, download.ExternalAPIError, true
-	}
-	if err != nil || status != http.StatusOK {
-		// Fallo transitorio (red / timeout) -> no cachear para reintentar
-		return nil, download.ExternalAPIError, false
-	}
-
-	var summary WikiSummaryResponse
-	if err := json.Unmarshal(body, &summary); err != nil {
-		return nil, download.InternalErrorPrefix, true
-	}
-
-	if summary.Thumbnail == nil || summary.Thumbnail.Source == "" {
-		// El artículo definitivamente no tiene thumbnail/foto en Wikipedia
-		return nil, download.ExternalAPIError, true
-	}
-
-	// 3. Descargar el thumbnail
-	imgBody, imgStatus, imgErr := requestBytesHelper(client, summary.Thumbnail.Source, maxRetries, userAgent, id)
-	if imgStatus == http.StatusNotFound {
-		// Thumbnail borrado o inexistente (404 definitivo)
-		return nil, download.ExternalAPIError, true
-	}
-	if imgErr != nil || imgStatus != http.StatusOK {
-		// Fallo transitorio
-		return nil, download.ExternalAPIError, false
-	}
-
-	return imgBody, "", false
-}
-
 func obtainBio2020Articles(records []record.Record) ([]qresult.ImageArticle, error) {
-	candidates := make([]*messages.ImageCandidate, 0)
+	candidates := messages.NewEmptyImageCandidateBatch(0)
 	for _, r := range records {
 		year := time.UnixMilli(r.DateModified).UTC().Year()
 		sections := strings.ToLower(r.Sections)
 		if year <= SPLITTER_YEAR && (strings.Contains(sections, "biography") || strings.Contains(sections, "biographie")) {
-			candidates = append(candidates, &messages.ImageCandidate{
+			candidates.Add(&messages.ImageCandidate{
 				ArticleID: r.ArticleID,
 				ImageURL:  r.Image.ContentURL,
 				Name:      r.Name,
@@ -357,79 +255,31 @@ func obtainBio2020Articles(records []record.Record) ([]qresult.ImageArticle, err
 		}
 	}
 
-	bio2020Articles := make([]qresult.ImageArticle, len(candidates))
-	sem := make(chan struct{}, MAX_CONCURRENT_IMAGE_DOWNLOADS)
-	rateLimiter := time.NewTicker(250 * time.Millisecond)
-	defer rateLimiter.Stop()
-	var wg sync.WaitGroup
-
-	client := &http.Client{Timeout: 10 * time.Second}
-	userAgent := "Wikipedia-Article-Analysis/1.0 (academic-testing; fiuba-distribuidos)"
-
-	cacheHits := 0
-	toDownload := 0
-
-	for i, cand := range candidates {
-		imgPath := filepath.Join(IMAGE_CACHE_DIR, fmt.Sprintf("%s.img", cand.ArticleID))
-		noimgPath := filepath.Join(IMAGE_CACHE_DIR, fmt.Sprintf("%s.noimage", cand.ArticleID))
-
-		// 1. Imagen exitosa en caché
-		if imgData, err := os.ReadFile(imgPath); err == nil && len(imgData) > 0 {
-			bio2020Articles[i] = qresult.ImageArticle{
-				ArticleID:  cand.ArticleID,
-				Name:       cand.Name,
-				URL:        cand.URL,
-				ImageBytes: imgData,
-				Error:      "",
-			}
-			cacheHits++
-			continue
-		}
-
-		// 2. Sin imagen definitiva en caché (404 / no thumbnail)
-		if _, err := os.Stat(noimgPath); err == nil {
-			bio2020Articles[i] = qresult.ImageArticle{
-				ArticleID:  cand.ArticleID,
-				Name:       cand.Name,
-				URL:        cand.URL,
-				ImageBytes: nil,
-				Error:      download.ExternalAPIError,
-			}
-			cacheHits++
-			continue
-		}
-
-		// 3. Descarga pendiente
-		toDownload++
-		wg.Add(1)
-		go func(idx int, c *messages.ImageCandidate, iPath, nPath string) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-
-			imgBytes, errStr, isPermanent := fetchCandidateImage(client, c, 3, userAgent)
-			bio2020Articles[idx] = qresult.ImageArticle{
-				ArticleID:  c.ArticleID,
-				Name:       c.Name,
-				URL:        c.URL,
-				ImageBytes: imgBytes,
-				Error:      errStr,
-			}
-
-			if len(imgBytes) > 0 && errStr == "" {
-				_ = saveCachedFile(iPath, imgBytes)
-			} else if isPermanent {
-				_ = saveCachedFile(nPath, []byte(errStr))
-			}
-		}(i, cand, imgPath, noimgPath)
-		<-rateLimiter.C
+	bio2020Articles := make([]qresult.ImageArticle, candidates.Len())
+	downloaderConfig := img.DownloaderConfig{
+		MaxRetries:        3,
+		ClientTimeout:     2,
+		UserAgent:         "Wikipedia-Article-Analysis/1.0",
+		TimeLimit:         30,
+		StorageDir:        "./data/storage/images",
+		StorageRead:       true,
+		StorageWrite:      false,
+		DefaultRetryAfter: 5,
+	}
+	downloader, err := img.NewDownloader(downloaderConfig)
+	if err != nil {
+		fmt.Println("Error while configuring Downloader")
+		return bio2020Articles, err
 	}
 
-	wg.Wait()
-	if cacheHits > 0 || toDownload > 0 {
-		fmt.Printf("[CACHE Q2] Biografías procesadas: %d (Caché hits: %d, Descargas en paralelo: %d)\n", len(candidates), cacheHits, toDownload)
+	ctx := context.Background()
+	q2Result, err := downloader.DownloadBatch(ctx, candidates)
+	if err != nil {
+		return nil, fmt.Errorf("downloading images: %w", err)
 	}
-
+	for _, imgArt := range q2Result.ResultArticles.Items {
+		bio2020Articles = append(bio2020Articles, *imgArt)
+	}
 	return bio2020Articles, nil
 }
 

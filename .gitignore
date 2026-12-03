@@ -12,9 +12,13 @@ data/expected_results/results_0/
 data/expected_results/results_1/
 data/expected_results/results_2/
 
+# Persisted node state
+data/state/
+
 # Cache and benchmark reports
 data/cache/
 data/benchmark_report.md
+data/output/loop_runs/
+data/output/scenario_runs/
 __pycache__/
 *.pyc
-

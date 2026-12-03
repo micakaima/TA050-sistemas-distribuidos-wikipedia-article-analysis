@@ -2,13 +2,17 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"strconv"
 
-	aggregator "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/logic/aggregator"
+	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
+
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	qresults "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/querys_results"
+	aggregator "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/workers/result_aggregator"
 )
 
 func loadConfig() (aggregator.Config[*qresults.SharedWord], error) {
@@ -22,19 +26,16 @@ func loadConfig() (aggregator.Config[*qresults.SharedWord], error) {
 		return aggregator.Config[*qresults.SharedWord]{}, errors.New("MOM_PORT environment variable is required and must be a number")
 	}
 
-	inputQueue := os.Getenv("INPUT_QUEUE")
-	if inputQueue == "" {
-		return aggregator.Config[*qresults.SharedWord]{}, errors.New("INPUT_QUEUE environment variable is required")
+	id := 0
+	if idStr := os.Getenv("ID"); idStr != "" {
+		if val, err := strconv.Atoi(idStr); err == nil {
+			id = val
+		}
 	}
 
-	outputQueue := os.Getenv("OUTPUT_QUEUE")
-	if outputQueue == "" {
-		return aggregator.Config[*qresults.SharedWord]{}, errors.New("OUTPUT_QUEUE environment variable is required")
-	}
-
-	storageDir := os.Getenv("STORAGE_DIR")
-	if storageDir == "" {
-		return aggregator.Config[*qresults.SharedWord]{}, errors.New("STORAGE_DIR environment variable is required")
+	inputExchangePrefix := os.Getenv("INPUT_EXCHANGE_PREFIX")
+	if inputExchangePrefix == "" {
+		return aggregator.Config[*qresults.SharedWord]{}, errors.New("INPUT_EXCHANGE_PREFIX environment variable is required")
 	}
 
 	expectedEOFs := 1
@@ -44,17 +45,45 @@ func loadConfig() (aggregator.Config[*qresults.SharedWord], error) {
 		}
 	}
 
+	gatewayPrefix := os.Getenv("GATEWAY_PREFIX")
+	if gatewayPrefix == "" {
+		return aggregator.Config[*qresults.SharedWord]{}, errors.New("GATEWAY_PREFIX environment variable is required")
+	}
+
+	heartbeatPort := os.Getenv("HEART_BEAT_PORT")
+	if heartbeatPort == "" {
+		return aggregator.Config[*qresults.SharedWord]{}, errors.New("HEART_BEAT_PORT environment variable is required")
+	}
+
+	showHeartbeatLogsStr := os.Getenv("SHOW_HEARTBEAT_LOGS")
+	if showHeartbeatLogsStr == "" {
+		return aggregator.Config[*qresults.SharedWord]{}, errors.New("SHOW_HEARTBEAT_LOGS environment variable is required")
+	}
+	showHeartbeatLogs := showHeartbeatLogsStr == "True"
+
+	nodeName := fmt.Sprintf("q3_aggregator_%d", id)
+
+	persistenceConfig, err := nodeconfig.LoadPersistence()
+	if err != nil {
+		return aggregator.Config[*qresults.SharedWord]{}, err
+	}
+
 	return aggregator.Config[*qresults.SharedWord]{
-		MomHost:         momHost,
-		MomPort:         momPort,
-		InputQueue:      inputQueue,
-		OutputQueue:     outputQueue,
-		StorageDir:      storageDir,
-		StorageName:     "q3",
-		QueryCode:       qresults.Q3Code,
-		ExpectedMsgCode: messages.Q3ResultCode,
-		ExpectedEOFs:    expectedEOFs,
-		Handler:         &qresults.Q3Result{},
+		Persistence:         persistenceConfig,
+		Id:                  id,
+		MomHost:             momHost,
+		MomPort:             momPort,
+		InputExchangePrefix: inputExchangePrefix,
+		NodeName:            nodeName,
+		Stage:               utils.Q3AggregatorStage,
+		UpstreamStage:       utils.SharedWordsAggregatorStage,
+		QueryCode:           qresults.Q3Code,
+		ExpectedMsgCode:     messages.Q3ResultCode,
+		ExpectedEOFs:        expectedEOFs,
+		GatewayPrefix:       gatewayPrefix,
+		HeartbeatPort:       heartbeatPort,
+		ShowHeartbeatLogs:   showHeartbeatLogs,
+		Handler:             &qresults.Q3Result{},
 	}, nil
 }
 
@@ -73,4 +102,7 @@ func run() int {
 	return 0
 }
 
-func main() { os.Exit(run()) }
+func main() {
+	nodeconfig.SetupLogging()
+	os.Exit(run())
+}

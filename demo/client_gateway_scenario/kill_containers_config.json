@@ -1,0 +1,8 @@
+{
+  "kill": [
+    "client_0",
+    "gateway_0",
+    "gateway_1"
+  ],
+  "signal": "KILL"
+}

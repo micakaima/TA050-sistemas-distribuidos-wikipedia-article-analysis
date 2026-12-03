@@ -19,6 +19,11 @@ func connect(settings ConnSettings) (*amqp.Connection, *amqp.Channel, error) {
 		return nil, nil, ErrMessageMiddlewareDisconnected
 	}
 
+	if err := channel.Confirm(false); err != nil {
+		_ = connection.Close()
+		return nil, nil, ErrMessageMiddlewareDisconnected
+	}
+
 	return connection, channel, nil
 }
 
@@ -43,7 +48,7 @@ func CreateQueueMiddleware(queueName string, connectionSettings ConnSettings) (M
 	}
 
 	return &queueMiddleware{
-		commonMiddleware: commonMiddleware{connection: connection, channel: channel},
+		commonMiddleware: commonMiddleware{connection: connection, channel: channel, prefetch: connectionSettings.Prefetch, duplicateProb: connectionSettings.DuplicateProb},
 		queueName:        queueName,
 	}, nil
 }
@@ -70,7 +75,7 @@ func CreateExchangeMiddleware(exchange string, keys []string, connectionSettings
 	}
 
 	return &exchangeMiddleware{
-		commonMiddleware: commonMiddleware{connection: connection, channel: channel},
+		commonMiddleware: commonMiddleware{connection: connection, channel: channel, prefetch: connectionSettings.Prefetch, duplicateProb: connectionSettings.DuplicateProb},
 		exchange:         exchange,
 		keys:             keys,
 	}, nil

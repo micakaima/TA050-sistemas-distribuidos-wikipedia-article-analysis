@@ -1,7 +1,10 @@
 package middleware
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
+	"math/rand/v2"
 	"sync"
 	"time"
 
@@ -10,18 +13,27 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
-const prefetchCount = 1
+const defaultPrefetchCount = 1
 const prefetchSize = 0
+const publishTimeout = 30 * time.Second
 
 type commonMiddleware struct {
-	connection  *amqp.Connection
-	channel     *amqp.Channel
-	consumerTag string
-	sendMu      sync.Mutex
+	connection    *amqp.Connection
+	channel       *amqp.Channel
+	consumerTag   string
+	prefetch      int
+	duplicateProb float64
+	sendMu        sync.Mutex
+	// ackMu serializa ack/nack, que pueden llamarse desde otra goroutine que la del consumo.
+	ackMu sync.Mutex
 }
 
 func (m *commonMiddleware) consume(queueName string, callbackFunc func(msg Message, ack func(), nack func())) error {
-	if err := m.channel.Qos(prefetchCount, prefetchSize, false); err != nil {
+	prefetch := m.prefetch
+	if prefetch <= 0 {
+		prefetch = defaultPrefetchCount
+	}
+	if err := m.channel.Qos(prefetch, prefetchSize, false); err != nil {
 		return fmt.Errorf("%w: %w", ErrMessageMiddlewareMessage, err)
 	}
 
@@ -54,14 +66,78 @@ func (m *commonMiddleware) consume(queueName string, callbackFunc func(msg Messa
 		msg := Message{
 			ClientID: clientID,
 			MsgCode:  msgCode,
-			Body:     string(delivery.Body),
+			Body:     delivery.Body,
+		}
+		if val, ok := delivery.Headers[SenderHeader].(int32); ok {
+			msg.Sender = uint16(val)
+		}
+		if val, ok := delivery.Headers[MsgIDHeader].(int64); ok {
+			msg.MsgID = uint64(val)
 		}
 		deliveryTag := delivery.DeliveryTag
-		ack := func() { _ = m.channel.Ack(deliveryTag, false) }
-		nack := func() { _ = m.channel.Nack(deliveryTag, false, true) }
+		ack := func() {
+			m.ackMu.Lock()
+			defer m.ackMu.Unlock()
+			_ = m.channel.Ack(deliveryTag, false)
+		}
+		nack := func() {
+			m.ackMu.Lock()
+			defer m.ackMu.Unlock()
+			_ = m.channel.Nack(deliveryTag, false, true)
+		}
 		callbackFunc(msg, ack, nack)
 	}
 
+	return nil
+}
+
+// publish envía msg y espera la confirmación del broker. Sin ella, una publicación que sigue
+// en buffers al morir el contenedor puede perderse aunque el input ya haya sido ackeado.
+func (m *commonMiddleware) publish(exchange, routingKey string, msg Message) error {
+	if err := m.publishOnce(exchange, routingKey, msg); err != nil {
+		return err
+	}
+	// Escenario de demo "duplicación de mensajes": misma identidad, mismo contenido.
+	if m.duplicateProb > 0 && rand.Float64() < m.duplicateProb {
+		slog.Info("ME dup", "client", msg.ClientID, "sender", msg.Sender, "msg_id", msg.MsgID)
+		return m.publishOnce(exchange, routingKey, msg)
+	}
+	return nil
+}
+
+func (m *commonMiddleware) publishOnce(exchange, routingKey string, msg Message) error {
+	m.sendMu.Lock()
+	defer m.sendMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), publishTimeout)
+	defer cancel()
+
+	confirmation, err := m.channel.PublishWithDeferredConfirmWithContext(
+		ctx,
+		exchange,
+		routingKey,
+		false, // mandatory
+		false, // immediate
+		amqp.Publishing{
+			Headers: amqp.Table{
+				ClientIDHeader: int64(msg.ClientID),
+				MsgCodeHeader:  byte(msg.MsgCode),
+				SenderHeader:   int32(msg.Sender),
+				MsgIDHeader:    int64(msg.MsgID),
+			},
+			ContentType: "text/plain",
+			Body:        msg.Body,
+		})
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrMessageMiddlewareMessage, err)
+	}
+	acked, err := confirmation.WaitContext(ctx)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrMessageMiddlewareMessage, err)
+	}
+	if !acked {
+		return fmt.Errorf("%w: publish not confirmed by the broker", ErrMessageMiddlewareMessage)
+	}
 	return nil
 }
 

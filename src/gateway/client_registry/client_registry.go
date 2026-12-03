@@ -1,16 +1,18 @@
 package clientregistry
 
 import (
-	"crypto/rand"
-	"encoding/binary"
 	"net"
 	"sync"
+
+	qresults "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/querys_results"
+	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 )
 
 type ClientState struct {
-	Conn         net.Conn
-	ClientID     uint64
-	EOFsReceived int
+	Conn     net.Conn
+	ClientID uint64
+	// delivered son las queries ya enviadas al cliente.
+	delivered map[qresults.QueryResultCode]bool
 }
 
 type ClientRegistry struct {
@@ -18,11 +20,12 @@ type ClientRegistry struct {
 	clients map[uint64]ClientState
 }
 
-func NewClientState(conn net.Conn) ClientState {
-	clientId := generateClientId()
+func NewClientState(conn net.Conn, gatewayID uint16) ClientState {
+	clientId := utils.GenerateClientId(gatewayID)
 	return ClientState{
-		Conn:     conn,
-		ClientID: clientId,
+		Conn:      conn,
+		ClientID:  clientId,
+		delivered: map[qresults.QueryResultCode]bool{},
 	}
 }
 
@@ -46,10 +49,14 @@ func (registry *ClientRegistry) Add(client ClientState) {
 	registry.clients[client.ClientID] = client
 }
 
-func (registry *ClientRegistry) Remove(id uint64) {
+// Remove saca al cliente e indica si seguía registrado. Solo una llamada por cliente
+// devuelve true: decide si el cliente terminó bien o se aborta.
+func (registry *ClientRegistry) Remove(id uint64) (ClientState, bool) {
 	registry.mutex.Lock()
 	defer registry.mutex.Unlock()
+	client, ok := registry.clients[id]
 	delete(registry.clients, id)
+	return client, ok
 }
 
 func (registry *ClientRegistry) WithLock(action func(map[uint64]ClientState)) {
@@ -58,19 +65,21 @@ func (registry *ClientRegistry) WithLock(action func(map[uint64]ClientState)) {
 	action(registry.clients)
 }
 
-func (registry *ClientRegistry) AddEOF(id uint64) int {
+// WasDelivered indica si el cliente ya recibió el resultado de la query.
+func (registry *ClientRegistry) WasDelivered(id uint64, query qresults.QueryResultCode) bool {
 	registry.mutex.Lock()
 	defer registry.mutex.Unlock()
-	if client, ok := registry.clients[id]; ok {
-		client.EOFsReceived++
-		registry.clients[id] = client
-		return client.EOFsReceived
-	}
-	return 0
+	return registry.clients[id].delivered[query]
 }
 
-func generateClientId() uint64 {
-	var b [8]byte
-	rand.Read(b[:])
-	return binary.BigEndian.Uint64(b[:])
+// MarkDelivered registra la entrega y devuelve cuántas queries distintas recibió el cliente.
+func (registry *ClientRegistry) MarkDelivered(id uint64, query qresults.QueryResultCode) int {
+	registry.mutex.Lock()
+	defer registry.mutex.Unlock()
+	client, ok := registry.clients[id]
+	if !ok {
+		return 0
+	}
+	client.delivered[query] = true
+	return len(client.delivered)
 }

@@ -6,10 +6,16 @@ import (
 	"os"
 	"strconv"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/gateway/gateway"
 )
 
 func loadConfig() (gateway.GatewayConfig, error) {
+	id, err := strconv.Atoi(os.Getenv("ID"))
+	if err != nil {
+		return gateway.GatewayConfig{}, fmt.Errorf(gateway.ConfigSetupError, "ID")
+	}
+
 	serverHost := os.Getenv("SERVER_HOST")
 	if serverHost == "" {
 		return gateway.GatewayConfig{}, fmt.Errorf(gateway.ConfigSetupError, "SERVER_HOST")
@@ -45,14 +51,39 @@ func loadConfig() (gateway.GatewayConfig, error) {
 		return gateway.GatewayConfig{}, fmt.Errorf(gateway.ConfigSetupError, "MOM_PORT")
 	}
 
+	gatewayPrefix := os.Getenv("GATEWAY_PREFIX")
+	if gatewayPrefix == "" {
+		return gateway.GatewayConfig{}, fmt.Errorf(gateway.ConfigSetupError, "GATEWAY_PREFIX")
+	}
+
+	heartbeatPort := os.Getenv("HEART_BEAT_PORT")
+	if heartbeatPort == "" {
+		return gateway.GatewayConfig{}, fmt.Errorf(gateway.ConfigSetupError, "HEART_BEAT_PORT")
+	}
+
+	showHeartbeatLogsStr := os.Getenv("SHOW_HEARTBEAT_LOGS")
+	if showHeartbeatLogsStr == "" {
+		return gateway.GatewayConfig{}, fmt.Errorf(gateway.ConfigSetupError, "SHOW_HEARTBEAT_LOGS")
+	}
+	showHeartbeatLogs := showHeartbeatLogsStr == "True"
+
+	persistenceConfig, err := nodeconfig.LoadPersistence()
+	if err != nil {
+		return gateway.GatewayConfig{}, err
+	}
+
 	return gateway.GatewayConfig{
+		Persistence:        persistenceConfig,
+		Id:                 id,
 		ServerHost:         serverHost,
 		ServerPort:         serverPort,
 		ColumnFilterAmount: columnFilterAmount,
 		ColumnFilterPrefix: columnFilterPrefix,
-		OutputQueueName:    outputQueueName,
 		MomHost:            momHost,
 		MomPort:            momPort,
+		GatewayPrefix:      gatewayPrefix,
+		HeartbeatPort:      heartbeatPort,
+		ShowHeartbeatLogs:  showHeartbeatLogs,
 		ExpectedQueries:    5,
 	}, nil
 
@@ -79,5 +110,6 @@ func run() int {
 }
 
 func main() {
+	nodeconfig.SetupLogging()
 	os.Exit(run())
 }

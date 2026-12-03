@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/workers/english_filter/english_filter"
 )
 
@@ -30,9 +31,14 @@ func loadConfig() (english_filter.Config, error) {
 		return english_filter.Config{}, errors.New("ENGLISH_FILTER_PREFIX environment variable is required")
 	}
 
-	outputQueue := os.Getenv("OUTPUT_QUEUE")
-	if outputQueue == "" {
-		return english_filter.Config{}, errors.New("OUTPUT_QUEUE environment variable is required")
+	q1AggregatorPrefix := os.Getenv("Q1_AGGREGATOR_PREFIX")
+	if q1AggregatorPrefix == "" {
+		return english_filter.Config{}, errors.New("Q1_AGGREGATOR_PREFIX environment variable is required")
+	}
+
+	q1AggregatorAmount, err := strconv.Atoi(os.Getenv("Q1_AGGREGATOR_AMOUNT"))
+	if err != nil {
+		return english_filter.Config{}, errors.New("Q1_AGGREGATOR_AMOUNT environment variable is required and must be a number")
 	}
 
 	yearFilterAmount, err := strconv.Atoi(os.Getenv("YEAR_FILTER_AMOUNT"))
@@ -40,13 +46,33 @@ func loadConfig() (english_filter.Config, error) {
 		return english_filter.Config{}, errors.New("YEAR_FILTER_AMOUNT environment variable is required and must be a number")
 	}
 
+	heartbeatPort := os.Getenv("HEART_BEAT_PORT")
+	if heartbeatPort == "" {
+		return english_filter.Config{}, errors.New("HEART_BEAT_PORT environment variable is required")
+	}
+
+	showHeartbeatLogsStr := os.Getenv("SHOW_HEARTBEAT_LOGS")
+	if showHeartbeatLogsStr == "" {
+		return english_filter.Config{}, errors.New("SHOW_HEARTBEAT_LOGS environment variable is required")
+	}
+	showHeartbeatLogs := showHeartbeatLogsStr == "True"
+
+	persistenceConfig, err := nodeconfig.LoadPersistence()
+	if err != nil {
+		return english_filter.Config{}, err
+	}
+
 	return english_filter.Config{
+		Persistence:         persistenceConfig,
 		Id:                  id,
 		MomHost:             momHost,
 		MomPort:             momPort,
 		EnglishFilterPrefix: englishFilterPrefix,
-		OutputQueue:         outputQueue,
+		Q1AggregatorPrefix:  q1AggregatorPrefix,
+		Q1AggregatorAmount:  q1AggregatorAmount,
 		YearFilterAmount:    yearFilterAmount,
+		HeartbeatPort:       heartbeatPort,
+		ShowHeartbeatLogs:   showHeartbeatLogs,
 	}, nil
 }
 
@@ -65,4 +91,7 @@ func run() int {
 	return 0
 }
 
-func main() { os.Exit(run()) }
+func main() {
+	nodeconfig.SetupLogging()
+	os.Exit(run())
+}

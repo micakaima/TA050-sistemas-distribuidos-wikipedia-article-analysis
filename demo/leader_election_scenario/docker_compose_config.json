@@ -1,0 +1,87 @@
+{
+    "nodes": {
+        "cant_clients": 0,
+        "cant_load_balancers": 0,
+        "cant_gateways": 0,
+        "cant_rabbit_mq": 0,
+        "cant_column_filters": 0,
+        "cant_vocabulary_extractors": 0,
+        "cant_year_filters": 0,
+        "cant_english_filters": 0,
+        "cant_bio_filters": 0,
+        "cant_image_downloaders": 0,
+        "cant_year_splitters": 0,
+        "cant_old_articles_averagers": 0,
+        "cant_above_average_filters": 0,
+        "cant_shared_words_aggregators": 0,
+        "cant_partial_top_aggregators": 0,
+        "cant_q1_aggregators": 0,
+        "cant_q2_aggregators": 0,
+        "cant_q3_aggregators": 0,
+        "cant_q4_aggregators": 0,
+        "cant_q5_aggregators": 0,
+        "cant_health_checkers": 3
+    },
+    "connection": {
+        "connection_attempts": 10,
+        "connection_attempts_delay_ms": 1000
+    },
+    "batch_sizes": {
+        "client_batch_size": 50,
+        "shared_words_aggregator_batch_size": 1000,
+        "above_average_filter_batch_size": 1000
+    },
+    "download": {
+        "max_download_retries": 3,
+        "client_timeout": 2,
+        "user_agent": "Wikipedia-Article-Analysis/1.0",
+        "time_limit": 30,
+        "storage_dir": "/app/storage/image_downloader",
+        "storage_host_dir": "./data/storage/images",
+        "storage_read": true,
+        "storage_write": true
+    },
+    "health_checking": {
+        "monitored_types": ["gateway", "column_filter", "year_filter", "english_filter", "bio_filter", "image_downloader", "vocabulary_extractor", "shared_words_aggregator", "partial_top_aggregator", "year_splitter", "above_average_filter", "old_articles_averager", "q1_aggregator", "q2_aggregator", "q3_aggregator", "q4_aggregator", "q5_aggregator"],
+        "connection_attempts": 5,
+        "connection_attempts_delay_ms": 1000,
+        "election_port": 9000,
+        "election_timeout_sec": 2,
+        "heartbeat_port": 9001,
+        "heartbeat_interval_sec": 2,
+        "heartbeat_timeout_ms": 800,
+        "max_missed_heartbeats": 3,
+        "coordinator_timeout_sec": 4,
+        "leader_dead_timeout_ms": 2500,
+        "initial_wait_time_sec": 10,
+        "monitor_service_nodes": false,
+        "show_heartbeat_logs": false
+    },
+    "rate_limit": {
+        "rl_election_port": 9002,
+        "rl_coord_port": 9003,
+        "rl_connection_attempts": 3,
+        "rl_connection_attempts_delay_ms": 500,
+        "rl_election_timeout_sec": 2,
+        "rl_coordinator_timeout_sec": 4,
+        "rl_initial_wait_time_sec": 3,
+        "rl_heartbeat_ms": 500,
+        "rl_leader_timeout_ms": 3000,
+        "rl_sync_window_ms": 3000,
+        "rl_max_pause_sec": 1200,
+        "rl_default_retry_after_sec": 5,
+        "rabbitmq_consumer_timeout_ms": 1800000
+    },
+    "persistence": {
+        "prefetch_count": 10,
+        "commit_batch_size": 10,
+        "commit_interval_ms": 100,
+        "fsync_enabled": true,
+        "state_dir": "/app/state",
+        "host_state_dir": "./data/state",
+        "tombstone_ttl_sec": 600,
+        "duplicate_send_prob": 0,
+        "trace_messages": false
+    },
+    "output_filename": "demo/leader_election_scenario/docker-compose.yaml"
+}

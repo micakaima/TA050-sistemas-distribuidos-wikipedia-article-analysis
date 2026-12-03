@@ -24,4 +24,5 @@ const (
 	PartialTopCandidateCode
 	TopWordsPartialCode
 	Q5ResultCode
+	AbortCode
 )

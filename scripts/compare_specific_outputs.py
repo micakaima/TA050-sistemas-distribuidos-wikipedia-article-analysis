@@ -1,18 +1,30 @@
 import difflib, argparse, pathlib, sys
 from collections import Counter
+from update_docker_compose import flatten_dict
+import os, json
+
+CONFIG_FILE_PATH = "./scripts/configs/compare_specific_outputs_config.json"
+
+def load_config(config_path=CONFIG_FILE_PATH):
+    if not os.path.exists(config_path):
+        raise FileNotFoundError("Config file not found")
+    with open(config_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    return flatten_dict(data)
 
 # Permite comparar 2 archivos individuales.
 #   - Se debe pasar como argumento '-f1' el path del archivo 1.
 #   - Se debe pasar como argumento '-f2' el path del archivo 2.
-def parse_arguments():
+def parse_arguments(config):
     parser = argparse.ArgumentParser(description="Compares two files")
-    parser.add_argument("-f1", "--file1", type=str, required=True, help="File 1 path")
-    parser.add_argument("-f2", "--file2", type=str, required=True, help="File 2 path")
+    parser.add_argument("-f1", "--file1", type=str, default=config["file1"], help="File 1 path")
+    parser.add_argument("-f2", "--file2", type=str, default=config["file2"], help="File 2 path")
     return parser.parse_args()
 
 
 def main():
-    args = parse_arguments()
+    config = load_config()
+    args = parse_arguments(config)
 
     path1 = pathlib.Path(args.file1)
     path2 = pathlib.Path(args.file2)
@@ -30,10 +42,10 @@ def main():
     counter_2 = Counter(file_2_text)
 
     if counter_1 == counter_2:
-        print("Results are the same!")
+        print("Results are correct!")
         sys.exit(0)
     else:
-        print("Results are NOT the same")
+        print("Results are NOT correct")
         for line in difflib.unified_diff(file_1_text, file_2_text, fromfile=str(path1), tofile=str(path2), lineterm=''):
             print(line)
         sys.exit(1)

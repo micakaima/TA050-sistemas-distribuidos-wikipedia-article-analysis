@@ -1,0 +1,5 @@
+{
+  "inputDir": "./data/input/input_2",
+  "outputDir": "./data/expected_results/results_2",
+  "numRows": 25000
+}

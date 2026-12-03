@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	errors "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 	aggregator "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/workers/partial_top_aggregator/partial_top_aggregator"
 )
@@ -31,9 +32,14 @@ func loadConfig() (aggregator.PartialTopAggregatorConfig, error) {
 		return aggregator.PartialTopAggregatorConfig{}, fmt.Errorf(errors.ConfigSetupError, "PARTIAL_TOP_AGGREGATOR_PREFIX")
 	}
 
-	outputQueue := os.Getenv("OUTPUT_QUEUE")
-	if outputQueue == "" {
-		return aggregator.PartialTopAggregatorConfig{}, fmt.Errorf(errors.ConfigSetupError, "OUTPUT_QUEUE")
+	q4AggregatorPrefix := os.Getenv("Q4_AGGREGATOR_PREFIX")
+	if q4AggregatorPrefix == "" {
+		return aggregator.PartialTopAggregatorConfig{}, fmt.Errorf(errors.ConfigSetupError, "Q4_AGGREGATOR_PREFIX")
+	}
+
+	q4AggregatorAmount, err := strconv.Atoi(os.Getenv("Q4_AGGREGATOR_AMOUNT"))
+	if err != nil {
+		return aggregator.PartialTopAggregatorConfig{}, fmt.Errorf(errors.ConfigSetupError, "Q4_AGGREGATOR_AMOUNT")
 	}
 
 	vocabularyExtractorAmount := 1
@@ -43,13 +49,33 @@ func loadConfig() (aggregator.PartialTopAggregatorConfig, error) {
 		}
 	}
 
+	heartbeatPort := os.Getenv("HEART_BEAT_PORT")
+	if heartbeatPort == "" {
+		return aggregator.PartialTopAggregatorConfig{}, fmt.Errorf(errors.ConfigSetupError, "HEART_BEAT_PORT")
+	}
+
+	showHeartbeatLogsStr := os.Getenv("SHOW_HEARTBEAT_LOGS")
+	if showHeartbeatLogsStr == "" {
+		return aggregator.PartialTopAggregatorConfig{}, fmt.Errorf(errors.ConfigSetupError, "SHOW_HEARTBEAT_LOGS")
+	}
+	showHeartbeatLogs := showHeartbeatLogsStr == "True"
+
+	persistenceConfig, err := nodeconfig.LoadPersistence()
+	if err != nil {
+		return aggregator.PartialTopAggregatorConfig{}, err
+	}
+
 	return aggregator.PartialTopAggregatorConfig{
+		Persistence:                persistenceConfig,
 		Id:                         id,
 		MomHost:                    momHost,
 		MomPort:                    momPort,
 		PartialTopAggregatorPrefix: partialTopAggregatorPrefix,
-		OutputQueue:                outputQueue,
+		Q4AggregatorPrefix:         q4AggregatorPrefix,
+		Q4AggregatorAmount:         q4AggregatorAmount,
 		VocabularyExtractorAmount:  vocabularyExtractorAmount,
+		HeartbeatPort:              heartbeatPort,
+		ShowHeartbeatLogs:          showHeartbeatLogs,
 	}, nil
 }
 
@@ -69,5 +95,6 @@ func run() int {
 }
 
 func main() {
+	nodeconfig.SetupLogging()
 	os.Exit(run())
 }

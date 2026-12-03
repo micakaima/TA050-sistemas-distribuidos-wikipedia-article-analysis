@@ -5,17 +5,16 @@ services:
       dockerfile: src/client/Dockerfile
     container_name: client_0
     depends_on:
-    - gateway
-    - column_filter_0
-    - column_filter_1
+    - load_balancer
     environment:
     - INPUT_DIR=/input/input_0
     - OUTPUT_DIR=/output/output_0
-    - SERVER_HOST=gateway
-    - SERVER_PORT=5678
-    - CONNECTION_ATTEMPS=10
+    - LOAD_BALANCER_HOST=load_balancer
+    - LOAD_BALANCER_PORT=5678
+    - CONNECTION_ATTEMPS=5
     - CONNECTION_ATTEMPTS_DELAY_MS=1000
-    - BATCH_SIZE=5
+    - BATCH_SIZE=50
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ./data/input:/input
     - ./data/output:/output
@@ -25,17 +24,16 @@ services:
       dockerfile: src/client/Dockerfile
     container_name: client_1
     depends_on:
-    - gateway
-    - column_filter_0
-    - column_filter_1
+    - load_balancer
     environment:
     - INPUT_DIR=/input/input_1
     - OUTPUT_DIR=/output/output_1
-    - SERVER_HOST=gateway
-    - SERVER_PORT=5678
-    - CONNECTION_ATTEMPS=10
+    - LOAD_BALANCER_HOST=load_balancer
+    - LOAD_BALANCER_PORT=5678
+    - CONNECTION_ATTEMPS=5
     - CONNECTION_ATTEMPTS_DELAY_MS=1000
-    - BATCH_SIZE=5
+    - BATCH_SIZE=50
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ./data/input:/input
     - ./data/output:/output
@@ -45,36 +43,98 @@ services:
       dockerfile: src/client/Dockerfile
     container_name: client_2
     depends_on:
-    - gateway
-    - column_filter_0
-    - column_filter_1
+    - load_balancer
     environment:
     - INPUT_DIR=/input/input_2
     - OUTPUT_DIR=/output/output_2
-    - SERVER_HOST=gateway
-    - SERVER_PORT=5678
-    - CONNECTION_ATTEMPS=10
+    - LOAD_BALANCER_HOST=load_balancer
+    - LOAD_BALANCER_PORT=5678
+    - CONNECTION_ATTEMPS=5
     - CONNECTION_ATTEMPTS_DELAY_MS=1000
-    - BATCH_SIZE=5
+    - BATCH_SIZE=50
+    - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
     - ./data/input:/input
     - ./data/output:/output
-  gateway:
+  gateway_0:
     build:
       context: .
       dockerfile: src/gateway/Dockerfile
-    container_name: gateway
+    container_name: gateway_0
     depends_on:
       rabbitmq:
         condition: service_healthy
     environment:
-    - SERVER_HOST=gateway
-    - SERVER_PORT=5678
-    - OUTPUT_QUEUE=results_queue
+    - ID=0
+    - SERVER_HOST=gateway_0
+    - SERVER_PORT=5679
+    - OUTPUT_QUEUE=results
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
     - COLUMN_FILTER_AMOUNT=2
-    - COLUMN_FILTER_PREFIX=column_filter
+    - COLUMN_FILTER_PREFIX=raw_articles
+    - GATEWAY_PREFIX=gateway
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/gateway_0:/app/state
+  gateway_1:
+    build:
+      context: .
+      dockerfile: src/gateway/Dockerfile
+    container_name: gateway_1
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+    - ID=1
+    - SERVER_HOST=gateway_1
+    - SERVER_PORT=5679
+    - OUTPUT_QUEUE=results
+    - MOM_HOST=rabbitmq
+    - MOM_PORT=5672
+    - COLUMN_FILTER_AMOUNT=2
+    - COLUMN_FILTER_PREFIX=raw_articles
+    - GATEWAY_PREFIX=gateway
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/gateway_1:/app/state
+  load_balancer:
+    build:
+      context: .
+      dockerfile: src/load_balancer/Dockerfile
+    container_name: load_balancer
+    depends_on:
+    - gateway_0
+    - gateway_1
+    - column_filter_0
+    - column_filter_1
+    environment:
+    - LOAD_BALANCER_HOST=load_balancer
+    - LOAD_BALANCER_PORT=5678
+    - BASE_SERVER_HOST=gateway
+    - BASE_SERVER_PORT=5679
+    - GATEWAY_AMOUNT=2
+    - LOG_LEVEL=${LOG_LEVEL:-info}
   rabbitmq:
     build:
       context: ./src/rabbitmq
@@ -82,7 +142,8 @@ services:
     container_name: rabbitmq
     environment:
     - RABBITMQ_LOG_LEVELS=error
-    - RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS=-rabbit max_message_size 536870912
+    - RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS=-rabbit max_message_size 536870912 -rabbit
+      consumer_timeout ${RABBITMQ_CONSUMER_TIMEOUT:-1800000}
     healthcheck:
       interval: 5s
       retries: 10
@@ -92,6 +153,8 @@ services:
     ports:
     - 5672:5672
     - 15672:15672
+    logging:
+      driver: none
   column_filter_0:
     build:
       context: .
@@ -106,11 +169,24 @@ services:
     - ID=0
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
-    - COLUMN_FILTER_PREFIX=column_filter
+    - COLUMN_FILTER_PREFIX=raw_articles
     - YEAR_FILTER_AMOUNT=2
-    - YEAR_FILTER_PREFIX=year_filter
+    - YEAR_FILTER_PREFIX=2020_candidates
     - VOCABULARY_EXTRACTOR_AMOUNT=2
-    - VOCABULARY_EXTRACTOR_PREFIX=vocabulary_extractor
+    - VOCABULARY_EXTRACTOR_PREFIX=raw_abstracts
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/column_filter_0:/app/state
   column_filter_1:
     build:
       context: .
@@ -125,18 +201,32 @@ services:
     - ID=1
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
-    - COLUMN_FILTER_PREFIX=column_filter
+    - COLUMN_FILTER_PREFIX=raw_articles
     - YEAR_FILTER_AMOUNT=2
-    - YEAR_FILTER_PREFIX=year_filter
+    - YEAR_FILTER_PREFIX=2020_candidates
     - VOCABULARY_EXTRACTOR_AMOUNT=2
-    - VOCABULARY_EXTRACTOR_PREFIX=vocabulary_extractor
+    - VOCABULARY_EXTRACTOR_PREFIX=raw_abstracts
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/column_filter_1:/app/state
   vocabulary_extractor_0:
     build:
       context: .
       dockerfile: src/workers/vocabulary_extractor/Dockerfile
     container_name: vocabulary_extractor_0
     depends_on:
-    - year_splitter
+    - year_splitter_0
+    - year_splitter_1
     - shared_words_aggregator_0
     - shared_words_aggregator_1
     - partial_top_aggregator_0
@@ -145,20 +235,36 @@ services:
     - ID=0
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
-    - VOCABULARY_EXTRACTOR_PREFIX=vocabulary_extractor
-    - OUTPUT_QUEUE=year_splitter_queue
+    - VOCABULARY_EXTRACTOR_PREFIX=raw_abstracts
+    - OUTPUT_QUEUE=word_count
     - SHARED_WORDS_AGGREGATOR_AMOUNT=2
-    - SHARED_WORDS_AGGREGATOR_PREFIX=shared_words_aggregator
+    - SHARED_WORDS_AGGREGATOR_PREFIX=shared_words_candidates
     - PARTIAL_TOP_AGGREGATOR_AMOUNT=2
-    - PARTIAL_TOP_AGGREGATOR_PREFIX=partial_top_aggregator
+    - PARTIAL_TOP_AGGREGATOR_PREFIX=partial_top_candidates
+    - YEAR_SPLITTER_AMOUNT=2
+    - YEAR_SPLITTER_PREFIX=year_splitter
     - COLUMN_FILTER_AMOUNT=2
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/vocabulary_extractor_0:/app/state
   vocabulary_extractor_1:
     build:
       context: .
       dockerfile: src/workers/vocabulary_extractor/Dockerfile
     container_name: vocabulary_extractor_1
     depends_on:
-    - year_splitter
+    - year_splitter_0
+    - year_splitter_1
     - shared_words_aggregator_0
     - shared_words_aggregator_1
     - partial_top_aggregator_0
@@ -167,60 +273,156 @@ services:
     - ID=1
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
-    - VOCABULARY_EXTRACTOR_PREFIX=vocabulary_extractor
-    - OUTPUT_QUEUE=year_splitter_queue
+    - VOCABULARY_EXTRACTOR_PREFIX=raw_abstracts
+    - OUTPUT_QUEUE=word_count
     - SHARED_WORDS_AGGREGATOR_AMOUNT=2
-    - SHARED_WORDS_AGGREGATOR_PREFIX=shared_words_aggregator
+    - SHARED_WORDS_AGGREGATOR_PREFIX=shared_words_candidates
     - PARTIAL_TOP_AGGREGATOR_AMOUNT=2
-    - PARTIAL_TOP_AGGREGATOR_PREFIX=partial_top_aggregator
+    - PARTIAL_TOP_AGGREGATOR_PREFIX=partial_top_candidates
+    - YEAR_SPLITTER_AMOUNT=2
+    - YEAR_SPLITTER_PREFIX=year_splitter
     - COLUMN_FILTER_AMOUNT=2
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/vocabulary_extractor_1:/app/state
   shared_words_aggregator_0:
     build:
       context: .
       dockerfile: src/workers/shared_words_aggregator/Dockerfile
     container_name: shared_words_aggregator_0
     depends_on:
-    - q3_aggregator
+    - q3_aggregator_0
+    - q3_aggregator_1
     environment:
     - ID=0
-    - SHARED_WORDS_AGGREGATOR_PREFIX=shared_words_aggregator
-    - OUTPUT_QUEUE=q3_results_queue
+    - SHARED_WORDS_AGGREGATOR_PREFIX=shared_words_candidates
+    - Q3_AGGREGATOR_PREFIX=q3_results
+    - Q3_AGGREGATOR_AMOUNT=2
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
+    - RESULT_BATCH_SIZE=1000
     - VOCABULARY_EXTRACTOR_AMOUNT=2
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/shared_words_aggregator_0:/app/state
   shared_words_aggregator_1:
     build:
       context: .
       dockerfile: src/workers/shared_words_aggregator/Dockerfile
     container_name: shared_words_aggregator_1
     depends_on:
-    - q3_aggregator
+    - q3_aggregator_0
+    - q3_aggregator_1
     environment:
     - ID=1
-    - SHARED_WORDS_AGGREGATOR_PREFIX=shared_words_aggregator
-    - OUTPUT_QUEUE=q3_results_queue
+    - SHARED_WORDS_AGGREGATOR_PREFIX=shared_words_candidates
+    - Q3_AGGREGATOR_PREFIX=q3_results
+    - Q3_AGGREGATOR_AMOUNT=2
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
+    - RESULT_BATCH_SIZE=1000
     - VOCABULARY_EXTRACTOR_AMOUNT=2
-  year_splitter:
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/shared_words_aggregator_1:/app/state
+  year_splitter_0:
     build:
       context: .
       dockerfile: src/workers/year_splitter/Dockerfile
-    container_name: year_splitter
+    container_name: year_splitter_0
     depends_on:
     - old_articles_averager_0
     - old_articles_averager_1
     - above_average_filter_0
     - above_average_filter_1
     environment:
+    - ID=0
+    - YEAR_SPLITTER_PREFIX=year_splitter
     - OLD_ARTICLES_AVERAGER_AMOUNT=2
     - OLD_ARTICLES_AVERAGER_PREFIX=old_articles_averager
     - ABOVE_AVERAGE_FILTER_AMOUNT=2
     - ABOVE_AVERAGE_FILTER_PREFIX_DATA=above_average_filter_data
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
-    - INPUT_QUEUE=year_splitter_queue
+    - INPUT_QUEUE=word_count
     - VOCABULARY_EXTRACTOR_AMOUNT=2
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/year_splitter_0:/app/state
+  year_splitter_1:
+    build:
+      context: .
+      dockerfile: src/workers/year_splitter/Dockerfile
+    container_name: year_splitter_1
+    depends_on:
+    - old_articles_averager_0
+    - old_articles_averager_1
+    - above_average_filter_0
+    - above_average_filter_1
+    environment:
+    - ID=1
+    - YEAR_SPLITTER_PREFIX=year_splitter
+    - OLD_ARTICLES_AVERAGER_AMOUNT=2
+    - OLD_ARTICLES_AVERAGER_PREFIX=old_articles_averager
+    - ABOVE_AVERAGE_FILTER_AMOUNT=2
+    - ABOVE_AVERAGE_FILTER_PREFIX_DATA=above_average_filter_data
+    - MOM_HOST=rabbitmq
+    - MOM_PORT=5672
+    - INPUT_QUEUE=word_count
+    - VOCABULARY_EXTRACTOR_AMOUNT=2
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/year_splitter_1:/app/state
   old_articles_averager_0:
     build:
       context: .
@@ -234,8 +436,22 @@ services:
     - OLD_ARTICLES_AVERAGER_PREFIX=old_articles_averager
     - ABOVE_AVERAGE_FILTER_AMOUNT=2
     - ABOVE_AVERAGE_FILTER_PREFIX_AVERAGE=above_average_filter_average
+    - YEAR_SPLITTER_AMOUNT=2
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/old_articles_averager_0:/app/state
   old_articles_averager_1:
     build:
       context: .
@@ -249,38 +465,86 @@ services:
     - OLD_ARTICLES_AVERAGER_PREFIX=old_articles_averager
     - ABOVE_AVERAGE_FILTER_AMOUNT=2
     - ABOVE_AVERAGE_FILTER_PREFIX_AVERAGE=above_average_filter_average
+    - YEAR_SPLITTER_AMOUNT=2
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/old_articles_averager_1:/app/state
   above_average_filter_0:
     build:
       context: .
       dockerfile: src/workers/above_average_filter/Dockerfile
     container_name: above_average_filter_0
     depends_on:
-    - q5_aggregator
+    - q5_aggregator_0
+    - q5_aggregator_1
     environment:
     - ID=0
     - ABOVE_AVERAGE_FILTER_PREFIX_DATA=above_average_filter_data
     - ABOVE_AVERAGE_FILTER_PREFIX_AVERAGE=above_average_filter_average
+    - YEAR_SPLITTER_AMOUNT=2
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
-    - OUTPUT_QUEUE=q5_results_queue
+    - Q5_AGGREGATOR_PREFIX=q5_results
+    - Q5_AGGREGATOR_AMOUNT=2
     - BATCH_SIZE=1000
+    - OLD_ARTICLES_AVERAGER_AMOUNT=2
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/above_average_filter_0:/app/state
   above_average_filter_1:
     build:
       context: .
       dockerfile: src/workers/above_average_filter/Dockerfile
     container_name: above_average_filter_1
     depends_on:
-    - q5_aggregator
+    - q5_aggregator_0
+    - q5_aggregator_1
     environment:
     - ID=1
     - ABOVE_AVERAGE_FILTER_PREFIX_DATA=above_average_filter_data
     - ABOVE_AVERAGE_FILTER_PREFIX_AVERAGE=above_average_filter_average
+    - YEAR_SPLITTER_AMOUNT=2
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
-    - OUTPUT_QUEUE=q5_results_queue
+    - Q5_AGGREGATOR_PREFIX=q5_results
+    - Q5_AGGREGATOR_AMOUNT=2
     - BATCH_SIZE=1000
+    - OLD_ARTICLES_AVERAGER_AMOUNT=2
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/above_average_filter_1:/app/state
   year_filter_0:
     build:
       context: .
@@ -295,13 +559,26 @@ services:
     - ID=0
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
-    - YEAR_FILTER_PREFIX=year_filter
+    - YEAR_FILTER_PREFIX=2020_candidates
     - ENGLISH_FILTER_AMOUNT=2
-    - ENGLISH_FILTER_PREFIX=english_filter
+    - ENGLISH_FILTER_PREFIX=en_candidates
     - BIO_FILTER_AMOUNT=2
-    - BIO_FILTER_PREFIX=bio_filter
+    - BIO_FILTER_PREFIX=bio_candidates
     - YEAR=2020
     - COLUMN_FILTER_AMOUNT=2
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/year_filter_0:/app/state
   year_filter_1:
     build:
       context: .
@@ -316,41 +593,84 @@ services:
     - ID=1
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
-    - YEAR_FILTER_PREFIX=year_filter
+    - YEAR_FILTER_PREFIX=2020_candidates
     - ENGLISH_FILTER_AMOUNT=2
-    - ENGLISH_FILTER_PREFIX=english_filter
+    - ENGLISH_FILTER_PREFIX=en_candidates
     - BIO_FILTER_AMOUNT=2
-    - BIO_FILTER_PREFIX=bio_filter
+    - BIO_FILTER_PREFIX=bio_candidates
     - YEAR=2020
     - COLUMN_FILTER_AMOUNT=2
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/year_filter_1:/app/state
   english_filter_0:
     build:
       context: .
       dockerfile: src/workers/english_filter/Dockerfile
     container_name: english_filter_0
     depends_on:
-    - q1_aggregator
+    - q1_aggregator_0
+    - q1_aggregator_1
     environment:
     - ID=0
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
-    - ENGLISH_FILTER_PREFIX=english_filter
-    - OUTPUT_QUEUE=q1_results_queue
+    - ENGLISH_FILTER_PREFIX=en_candidates
+    - Q1_AGGREGATOR_PREFIX=q1_results
+    - Q1_AGGREGATOR_AMOUNT=2
     - YEAR_FILTER_AMOUNT=2
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/english_filter_0:/app/state
   english_filter_1:
     build:
       context: .
       dockerfile: src/workers/english_filter/Dockerfile
     container_name: english_filter_1
     depends_on:
-    - q1_aggregator
+    - q1_aggregator_0
+    - q1_aggregator_1
     environment:
     - ID=1
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
-    - ENGLISH_FILTER_PREFIX=english_filter
-    - OUTPUT_QUEUE=q1_results_queue
+    - ENGLISH_FILTER_PREFIX=en_candidates
+    - Q1_AGGREGATOR_PREFIX=q1_results
+    - Q1_AGGREGATOR_AMOUNT=2
     - YEAR_FILTER_AMOUNT=2
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/english_filter_1:/app/state
   bio_filter_0:
     build:
       context: .
@@ -363,10 +683,23 @@ services:
     - ID=0
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
-    - BIO_FILTER_PREFIX=bio_filter
+    - BIO_FILTER_PREFIX=bio_candidates
     - IMAGE_DOWNLOADER_AMOUNT=2
-    - IMAGE_DOWNLOADER_PREFIX=image_downloader
+    - IMAGE_DOWNLOADER_PREFIX=biography_metadata
     - YEAR_FILTER_AMOUNT=2
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/bio_filter_0:/app/state
   bio_filter_1:
     build:
       context: .
@@ -379,154 +712,541 @@ services:
     - ID=1
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
-    - BIO_FILTER_PREFIX=bio_filter
+    - BIO_FILTER_PREFIX=bio_candidates
     - IMAGE_DOWNLOADER_AMOUNT=2
-    - IMAGE_DOWNLOADER_PREFIX=image_downloader
+    - IMAGE_DOWNLOADER_PREFIX=biography_metadata
     - YEAR_FILTER_AMOUNT=2
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/bio_filter_1:/app/state
   image_downloader_0:
     build:
       context: .
       dockerfile: src/workers/image_downloader/Dockerfile
     container_name: image_downloader_0
     depends_on:
-    - q2_aggregator
+    - q2_aggregator_0
+    - q2_aggregator_1
+    volumes:
+    - ./data/storage/images:/app/storage/image_downloader
+    - ./data/state/image_downloader_0:/app/state
     environment:
     - ID=0
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
-    - IMAGE_DOWNLOADER_PREFIX=image_downloader
-    - OUTPUT_QUEUE=q2_results_queue
+    - IMAGE_DOWNLOADER_PREFIX=biography_metadata
+    - Q2_AGGREGATOR_PREFIX=q2_results
+    - Q2_AGGREGATOR_AMOUNT=2
     - BIO_FILTER_AMOUNT=2
     - MAX_DOWNLOAD_RETRIES=3
-    - CLIENT_TIMEOUT=10
+    - CLIENT_TIMEOUT=2
     - USER_AGENT=Wikipedia-Article-Analysis/1.0_0
-    - IMAGE_CACHE_DIR=/data/cache/images
-    volumes:
-    - ./data/cache/images:/data/cache/images:ro
+    - TIME_LIMIT=30
+    - STORAGE_DIR=/app/storage/image_downloader
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - RL_MAX_PAUSE_SEC=${RL_MAX_PAUSE_SEC:-1200}
+    - STORAGE_READ=${STORAGE_READ:-true}
+    - STORAGE_WRITE=${STORAGE_WRITE:-true}
+    - IMAGE_DOWNLOADER_AMOUNT=2
+    - ELECTION_PORT=9002
+    - RATE_COORD_PORT=9003
+    - CONNECTION_ATTEMPTS=3
+    - CONNECTION_ATTEMPTS_DELAY_MS=500
+    - ELECTION_TIMEOUT_SEC=2
+    - COORDINATOR_TIMEOUT_SEC=4
+    - INITIAL_WAIT_TIME_SEC=3
+    - RL_HEARTBEAT_MS=500
+    - RL_LEADER_TIMEOUT_MS=3000
+    - RL_SYNC_WINDOW_MS=3000
+    - RL_DEFAULT_RETRY_AFTER_SEC=5
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
   image_downloader_1:
     build:
       context: .
       dockerfile: src/workers/image_downloader/Dockerfile
     container_name: image_downloader_1
     depends_on:
-    - q2_aggregator
+    - q2_aggregator_0
+    - q2_aggregator_1
+    volumes:
+    - ./data/storage/images:/app/storage/image_downloader
+    - ./data/state/image_downloader_1:/app/state
     environment:
     - ID=1
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
-    - IMAGE_DOWNLOADER_PREFIX=image_downloader
-    - OUTPUT_QUEUE=q2_results_queue
+    - IMAGE_DOWNLOADER_PREFIX=biography_metadata
+    - Q2_AGGREGATOR_PREFIX=q2_results
+    - Q2_AGGREGATOR_AMOUNT=2
     - BIO_FILTER_AMOUNT=2
     - MAX_DOWNLOAD_RETRIES=3
-    - CLIENT_TIMEOUT=10
+    - CLIENT_TIMEOUT=2
     - USER_AGENT=Wikipedia-Article-Analysis/1.0_1
-    - IMAGE_CACHE_DIR=/data/cache/images
-    volumes:
-    - ./data/cache/images:/data/cache/images:ro
+    - TIME_LIMIT=30
+    - STORAGE_DIR=/app/storage/image_downloader
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - RL_MAX_PAUSE_SEC=${RL_MAX_PAUSE_SEC:-1200}
+    - STORAGE_READ=${STORAGE_READ:-true}
+    - STORAGE_WRITE=${STORAGE_WRITE:-true}
+    - IMAGE_DOWNLOADER_AMOUNT=2
+    - ELECTION_PORT=9002
+    - RATE_COORD_PORT=9003
+    - CONNECTION_ATTEMPTS=3
+    - CONNECTION_ATTEMPTS_DELAY_MS=500
+    - ELECTION_TIMEOUT_SEC=2
+    - COORDINATOR_TIMEOUT_SEC=4
+    - INITIAL_WAIT_TIME_SEC=3
+    - RL_HEARTBEAT_MS=500
+    - RL_LEADER_TIMEOUT_MS=3000
+    - RL_SYNC_WINDOW_MS=3000
+    - RL_DEFAULT_RETRY_AFTER_SEC=5
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
   partial_top_aggregator_0:
     build:
       context: .
       dockerfile: src/workers/partial_top_aggregator/Dockerfile
     container_name: partial_top_aggregator_0
     depends_on:
-    - q4_aggregator
+    - q4_aggregator_0
+    - q4_aggregator_1
     environment:
     - ID=0
-    - PARTIAL_TOP_AGGREGATOR_PREFIX=partial_top_aggregator
-    - OUTPUT_QUEUE=q4_results_queue
+    - PARTIAL_TOP_AGGREGATOR_PREFIX=partial_top_candidates
+    - Q4_AGGREGATOR_PREFIX=q4_results
+    - Q4_AGGREGATOR_AMOUNT=2
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
     - VOCABULARY_EXTRACTOR_AMOUNT=2
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/partial_top_aggregator_0:/app/state
   partial_top_aggregator_1:
     build:
       context: .
       dockerfile: src/workers/partial_top_aggregator/Dockerfile
     container_name: partial_top_aggregator_1
     depends_on:
-    - q4_aggregator
+    - q4_aggregator_0
+    - q4_aggregator_1
     environment:
     - ID=1
-    - PARTIAL_TOP_AGGREGATOR_PREFIX=partial_top_aggregator
-    - OUTPUT_QUEUE=q4_results_queue
+    - PARTIAL_TOP_AGGREGATOR_PREFIX=partial_top_candidates
+    - Q4_AGGREGATOR_PREFIX=q4_results
+    - Q4_AGGREGATOR_AMOUNT=2
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
     - VOCABULARY_EXTRACTOR_AMOUNT=2
-  q1_aggregator:
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/partial_top_aggregator_1:/app/state
+  q1_aggregator_0:
     build:
       context: .
       dockerfile: src/workers/result_aggregator/q1_result_aggregator/Dockerfile
-    container_name: q1_aggregator
+    container_name: q1_aggregator_0
     depends_on:
-    - gateway
-    volumes:
-    - ./data/storage:/app/storage
+    - gateway_0
+    - gateway_1
     environment:
+    - ID=0
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
-    - INPUT_QUEUE=q1_results_queue
-    - OUTPUT_QUEUE=results_queue
-    - STORAGE_DIR=/app/storage
+    - INPUT_EXCHANGE_PREFIX=q1_results
+    - GATEWAY_PREFIX=gateway
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
     - ENGLISH_FILTER_AMOUNT=2
-  q2_aggregator:
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/q1_aggregator_0:/app/state
+  q1_aggregator_1:
+    build:
+      context: .
+      dockerfile: src/workers/result_aggregator/q1_result_aggregator/Dockerfile
+    container_name: q1_aggregator_1
+    depends_on:
+    - gateway_0
+    - gateway_1
+    environment:
+    - ID=1
+    - MOM_HOST=rabbitmq
+    - MOM_PORT=5672
+    - INPUT_EXCHANGE_PREFIX=q1_results
+    - GATEWAY_PREFIX=gateway
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - ENGLISH_FILTER_AMOUNT=2
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/q1_aggregator_1:/app/state
+  q2_aggregator_0:
     build:
       context: .
       dockerfile: src/workers/result_aggregator/q2_result_aggregator/Dockerfile
-    container_name: q2_aggregator
+    container_name: q2_aggregator_0
     depends_on:
-    - gateway
-    volumes:
-    - ./data/storage:/app/storage
+    - gateway_0
+    - gateway_1
     environment:
+    - ID=0
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
-    - INPUT_QUEUE=q2_results_queue
-    - OUTPUT_QUEUE=results_queue
-    - STORAGE_DIR=/app/storage
+    - INPUT_EXCHANGE_PREFIX=q2_results
+    - GATEWAY_PREFIX=gateway
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
     - IMAGE_DOWNLOADER_AMOUNT=2
-  q3_aggregator:
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/q2_aggregator_0:/app/state
+  q2_aggregator_1:
+    build:
+      context: .
+      dockerfile: src/workers/result_aggregator/q2_result_aggregator/Dockerfile
+    container_name: q2_aggregator_1
+    depends_on:
+    - gateway_0
+    - gateway_1
+    environment:
+    - ID=1
+    - MOM_HOST=rabbitmq
+    - MOM_PORT=5672
+    - INPUT_EXCHANGE_PREFIX=q2_results
+    - GATEWAY_PREFIX=gateway
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - IMAGE_DOWNLOADER_AMOUNT=2
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/q2_aggregator_1:/app/state
+  q3_aggregator_0:
     build:
       context: .
       dockerfile: src/workers/result_aggregator/q3_result_aggregator/Dockerfile
-    container_name: q3_aggregator
+    container_name: q3_aggregator_0
     depends_on:
-    - gateway
-    volumes:
-    - ./data/storage:/app/storage
+    - gateway_0
+    - gateway_1
     environment:
+    - ID=0
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
-    - INPUT_QUEUE=q3_results_queue
-    - OUTPUT_QUEUE=results_queue
-    - STORAGE_DIR=/app/storage
+    - INPUT_EXCHANGE_PREFIX=q3_results
+    - GATEWAY_PREFIX=gateway
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
     - SHARED_WORDS_AGGREGATOR_AMOUNT=2
-  q4_aggregator:
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/q3_aggregator_0:/app/state
+  q3_aggregator_1:
+    build:
+      context: .
+      dockerfile: src/workers/result_aggregator/q3_result_aggregator/Dockerfile
+    container_name: q3_aggregator_1
+    depends_on:
+    - gateway_0
+    - gateway_1
+    environment:
+    - ID=1
+    - MOM_HOST=rabbitmq
+    - MOM_PORT=5672
+    - INPUT_EXCHANGE_PREFIX=q3_results
+    - GATEWAY_PREFIX=gateway
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - SHARED_WORDS_AGGREGATOR_AMOUNT=2
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/q3_aggregator_1:/app/state
+  q4_aggregator_0:
     build:
       context: .
       dockerfile: src/workers/result_aggregator/q4_result_aggregator/Dockerfile
-    container_name: q4_aggregator
+    container_name: q4_aggregator_0
     depends_on:
-    - gateway
-    volumes:
-    - ./data/storage:/app/storage
+    - gateway_0
+    - gateway_1
     environment:
+    - ID=0
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
-    - INPUT_QUEUE=q4_results_queue
-    - OUTPUT_QUEUE=results_queue
-    - STORAGE_DIR=/app/storage
+    - INPUT_EXCHANGE_PREFIX=q4_results
+    - GATEWAY_PREFIX=gateway
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
     - PARTIAL_TOP_AGGREGATOR_AMOUNT=2
-  q5_aggregator:
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/q4_aggregator_0:/app/state
+  q4_aggregator_1:
+    build:
+      context: .
+      dockerfile: src/workers/result_aggregator/q4_result_aggregator/Dockerfile
+    container_name: q4_aggregator_1
+    depends_on:
+    - gateway_0
+    - gateway_1
+    environment:
+    - ID=1
+    - MOM_HOST=rabbitmq
+    - MOM_PORT=5672
+    - INPUT_EXCHANGE_PREFIX=q4_results
+    - GATEWAY_PREFIX=gateway
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - PARTIAL_TOP_AGGREGATOR_AMOUNT=2
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/q4_aggregator_1:/app/state
+  q5_aggregator_0:
     build:
       context: .
       dockerfile: src/workers/result_aggregator/q5_result_aggregator/Dockerfile
-    container_name: q5_aggregator
+    container_name: q5_aggregator_0
     depends_on:
-    - gateway
-    volumes:
-    - ./data/storage:/app/storage
+    - gateway_0
+    - gateway_1
     environment:
+    - ID=0
     - MOM_HOST=rabbitmq
     - MOM_PORT=5672
-    - INPUT_QUEUE=q5_results_queue
-    - OUTPUT_QUEUE=results_queue
-    - STORAGE_DIR=/app/storage
+    - INPUT_EXCHANGE_PREFIX=q5_results
+    - GATEWAY_PREFIX=gateway
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - ABOVE_AVERAGE_FILTER_AMOUNT=2
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/q5_aggregator_0:/app/state
+  q5_aggregator_1:
+    build:
+      context: .
+      dockerfile: src/workers/result_aggregator/q5_result_aggregator/Dockerfile
+    container_name: q5_aggregator_1
+    depends_on:
+    - gateway_0
+    - gateway_1
+    environment:
+    - ID=1
+    - MOM_HOST=rabbitmq
+    - MOM_PORT=5672
+    - INPUT_EXCHANGE_PREFIX=q5_results
+    - GATEWAY_PREFIX=gateway
+    - HEART_BEAT_PORT=9001
+    - SHOW_HEARTBEAT_LOGS=False
+    - ABOVE_AVERAGE_FILTER_AMOUNT=2
+    - PREFETCH_COUNT=${PREFETCH_COUNT:-10}
+    - COMMIT_BATCH_SIZE=${COMMIT_BATCH_SIZE:-10}
+    - COMMIT_INTERVAL_MS=${COMMIT_INTERVAL_MS:-100}
+    - FSYNC_ENABLED=${FSYNC_ENABLED:-True}
+    - DUPLICATE_SEND_PROB=${DUPLICATE_SEND_PROB:-0}
+    - TRACE_MESSAGES=${TRACE_MESSAGES:-False}
+    - STATE_DIR=/app/state
+    - TOMBSTONE_TTL_SEC=600
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - ./data/state/q5_aggregator_1:/app/state
+  health_checker_0:
+    build:
+      context: .
+      dockerfile: src/health_checker/Dockerfile
+    container_name: health_checker_0
+    depends_on: &id001
+    - column_filter_0
+    - column_filter_1
+    environment:
+    - ID=0
+    - MONITORED_NODES=gateway_0,gateway_1,column_filter_0,column_filter_1,vocabulary_extractor_0,vocabulary_extractor_1,shared_words_aggregator_0,shared_words_aggregator_1,year_splitter_0,year_splitter_1,old_articles_averager_0,old_articles_averager_1,above_average_filter_0,above_average_filter_1,year_filter_0,year_filter_1,english_filter_0,english_filter_1,bio_filter_0,bio_filter_1,image_downloader_0,image_downloader_1,partial_top_aggregator_0,partial_top_aggregator_1,q1_aggregator_0,q1_aggregator_1,q2_aggregator_0,q2_aggregator_1,q3_aggregator_0,q3_aggregator_1,q4_aggregator_0,q4_aggregator_1,q5_aggregator_0,q5_aggregator_1
+    - HEALTH_CHECKER_PREFIX=health_checker
+    - HEALTH_CHECKER_AMOUNT=3
+    - CONNECTION_ATTEMPS=5
+    - CONNECTION_ATTEMPS_DELAY_MS=1000
+    - ELECTION_PORT=9000
+    - ELECTION_TIMEOUT_SEC=2
+    - HEART_BEAT_PORT=9001
+    - HEARTBEAT_INTERVAL_SEC=2
+    - HEARTBEAT_TIMEOUT_MS=800
+    - MAX_MISSED_HEARTBEATS=3
+    - COORDINATOR_TIMEOUT_SEC=4
+    - LEADER_DEAD_TIMEOUT_MS=2500
+    - INITIAL_WAIT_TIME_SEC=5
+    - MONITOR_SERVICE_NODES=True
+    - SHOW_HEARTBEAT_LOGS=False
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - /var/run/docker.sock:/var/run/docker.sock
+  health_checker_1:
+    build:
+      context: .
+      dockerfile: src/health_checker/Dockerfile
+    container_name: health_checker_1
+    depends_on: *id001
+    environment:
+    - ID=1
+    - MONITORED_NODES=gateway_0,gateway_1,column_filter_0,column_filter_1,vocabulary_extractor_0,vocabulary_extractor_1,shared_words_aggregator_0,shared_words_aggregator_1,year_splitter_0,year_splitter_1,old_articles_averager_0,old_articles_averager_1,above_average_filter_0,above_average_filter_1,year_filter_0,year_filter_1,english_filter_0,english_filter_1,bio_filter_0,bio_filter_1,image_downloader_0,image_downloader_1,partial_top_aggregator_0,partial_top_aggregator_1,q1_aggregator_0,q1_aggregator_1,q2_aggregator_0,q2_aggregator_1,q3_aggregator_0,q3_aggregator_1,q4_aggregator_0,q4_aggregator_1,q5_aggregator_0,q5_aggregator_1
+    - HEALTH_CHECKER_PREFIX=health_checker
+    - HEALTH_CHECKER_AMOUNT=3
+    - CONNECTION_ATTEMPS=5
+    - CONNECTION_ATTEMPS_DELAY_MS=1000
+    - ELECTION_PORT=9000
+    - ELECTION_TIMEOUT_SEC=2
+    - HEART_BEAT_PORT=9001
+    - HEARTBEAT_INTERVAL_SEC=2
+    - HEARTBEAT_TIMEOUT_MS=800
+    - MAX_MISSED_HEARTBEATS=3
+    - COORDINATOR_TIMEOUT_SEC=4
+    - LEADER_DEAD_TIMEOUT_MS=2500
+    - INITIAL_WAIT_TIME_SEC=5
+    - MONITOR_SERVICE_NODES=True
+    - SHOW_HEARTBEAT_LOGS=False
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - /var/run/docker.sock:/var/run/docker.sock
+  health_checker_2:
+    build:
+      context: .
+      dockerfile: src/health_checker/Dockerfile
+    container_name: health_checker_2
+    depends_on: *id001
+    environment:
+    - ID=2
+    - MONITORED_NODES=gateway_0,gateway_1,column_filter_0,column_filter_1,vocabulary_extractor_0,vocabulary_extractor_1,shared_words_aggregator_0,shared_words_aggregator_1,year_splitter_0,year_splitter_1,old_articles_averager_0,old_articles_averager_1,above_average_filter_0,above_average_filter_1,year_filter_0,year_filter_1,english_filter_0,english_filter_1,bio_filter_0,bio_filter_1,image_downloader_0,image_downloader_1,partial_top_aggregator_0,partial_top_aggregator_1,q1_aggregator_0,q1_aggregator_1,q2_aggregator_0,q2_aggregator_1,q3_aggregator_0,q3_aggregator_1,q4_aggregator_0,q4_aggregator_1,q5_aggregator_0,q5_aggregator_1
+    - HEALTH_CHECKER_PREFIX=health_checker
+    - HEALTH_CHECKER_AMOUNT=3
+    - CONNECTION_ATTEMPS=5
+    - CONNECTION_ATTEMPS_DELAY_MS=1000
+    - ELECTION_PORT=9000
+    - ELECTION_TIMEOUT_SEC=2
+    - HEART_BEAT_PORT=9001
+    - HEARTBEAT_INTERVAL_SEC=2
+    - HEARTBEAT_TIMEOUT_MS=800
+    - MAX_MISSED_HEARTBEATS=3
+    - COORDINATOR_TIMEOUT_SEC=4
+    - LEADER_DEAD_TIMEOUT_MS=2500
+    - INITIAL_WAIT_TIME_SEC=5
+    - MONITOR_SERVICE_NODES=True
+    - SHOW_HEARTBEAT_LOGS=False
+    - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+    - /var/run/docker.sock:/var/run/docker.sock

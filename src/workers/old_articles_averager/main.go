@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	errors "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
 	averager "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/workers/old_articles_averager/old_articles_averager"
 )
@@ -41,13 +42,38 @@ func loadConfig() (averager.OldArticlesAveragerConfig, error) {
 		return averager.OldArticlesAveragerConfig{}, fmt.Errorf(errors.ConfigSetupError, "ABOVE_AVERAGE_FILTER_PREFIX_AVERAGE")
 	}
 
+	yearSplitterAmount, err := strconv.Atoi(os.Getenv("YEAR_SPLITTER_AMOUNT"))
+	if err != nil {
+		return averager.OldArticlesAveragerConfig{}, fmt.Errorf(errors.ConfigSetupError, "YEAR_SPLITTER_AMOUNT")
+	}
+
+	heartbeatPort := os.Getenv("HEART_BEAT_PORT")
+	if heartbeatPort == "" {
+		return averager.OldArticlesAveragerConfig{}, fmt.Errorf(errors.ConfigSetupError, "HEART_BEAT_PORT")
+	}
+
+	showHeartbeatLogsStr := os.Getenv("SHOW_HEARTBEAT_LOGS")
+	if showHeartbeatLogsStr == "" {
+		return averager.OldArticlesAveragerConfig{}, fmt.Errorf(errors.ConfigSetupError, "SHOW_HEARTBEAT_LOGS")
+	}
+	showHeartbeatLogs := showHeartbeatLogsStr == "True"
+
+	persistenceConfig, err := nodeconfig.LoadPersistence()
+	if err != nil {
+		return averager.OldArticlesAveragerConfig{}, err
+	}
+
 	return averager.OldArticlesAveragerConfig{
+		Persistence:               persistenceConfig,
 		Id:                        id,
 		MomHost:                   momHost,
 		MomPort:                   momPort,
 		OldArticlesAveragerPrefix: oldArticlesAveragerPrefix,
 		AboveAverageFilterAmount:  aboveAverageFilterAmount,
 		AboveAverageFilterPrefix:  aboveAverageFilterPrefix,
+		YearSplitterAmount:        yearSplitterAmount,
+		HeartbeatPort:             heartbeatPort,
+		ShowHeartbeatLogs:         showHeartbeatLogs,
 	}, nil
 }
 
@@ -67,5 +93,6 @@ func run() int {
 }
 
 func main() {
+	nodeconfig.SetupLogging()
 	os.Exit(run())
 }

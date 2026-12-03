@@ -1,17 +1,22 @@
 package year_filter
 
 import (
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 
-	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/logic"
+	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/pipeline"
+
+	nodeconfig "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/config"
 	generic "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/generic"
 	messages "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/inner/messages"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/utils"
+	hc "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/health_checker/health_checker"
 )
 
 type Config struct {
@@ -25,23 +30,26 @@ type Config struct {
 	BioFilterPrefix     string
 	Year                int
 	ColumnFilterAmount  int
+	HeartbeatPort       string
+	ShowHeartbeatLogs   bool
+	Persistence         nodeconfig.Persistence
 }
 
 type YearFilterWorker struct {
+	node                  *pipeline.Node
 	inputExchange         middleware.Middleware
 	outputExchangeEnglish middleware.ExchangeMiddleware
 	outputExchangeBio     middleware.ExchangeMiddleware
-	recvEofCountMap       map[uint64]int
 	year                  int
-	columnFilterAmount    int
 	englishFilterAmount   int
 	englishFilterPrefix   string
 	bioFilterAmount       int
 	bioFilterPrefix       string
+	heartbeatResponder    *hc.HeartbeatResponder
 }
 
 func New(config Config) (*YearFilterWorker, error) {
-	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort}
+	connSettings := middleware.ConnSettings{Hostname: config.MomHost, Port: config.MomPort, Prefetch: config.Persistence.Prefetch, DuplicateProb: config.Persistence.DuplicateSendProb}
 
 	inputExchangeRoutingKey := []string{utils.GenerateRoutingKey(config.YearFilterPrefix, config.Id)}
 	inputExchange, err := middleware.CreateExchangeMiddleware(config.YearFilterPrefix, inputExchangeRoutingKey, connSettings)
@@ -62,69 +70,99 @@ func New(config Config) (*YearFilterWorker, error) {
 		return nil, err
 	}
 
-	return &YearFilterWorker{
+	heartbeatResponder, err := hc.NewHeartbeatResponder(getNodeName(config.Id), config.HeartbeatPort, config.ShowHeartbeatLogs, func() {})
+	if err != nil {
+		inputExchange.Close()
+		outputExchangeEnglish.Close()
+		outputExchangeBio.Close()
+		return nil, err
+	}
+
+	worker := &YearFilterWorker{
 		inputExchange:         inputExchange,
 		outputExchangeEnglish: outputExchangeEnglish,
 		outputExchangeBio:     outputExchangeBio,
-		recvEofCountMap:       map[uint64]int{},
 		year:                  config.Year,
-		columnFilterAmount:    config.ColumnFilterAmount,
 		englishFilterAmount:   config.EnglishFilterAmount,
 		englishFilterPrefix:   config.EnglishFilterPrefix,
 		bioFilterAmount:       config.BioFilterAmount,
 		bioFilterPrefix:       config.BioFilterPrefix,
-	}, nil
+		heartbeatResponder:    heartbeatResponder,
+	}
+	worker.node, err = pipeline.New(pipeline.Config{
+		Self:        utils.NodeKey(utils.YearFilterStage, config.Id),
+		Control:     &pipeline.ControlConfig{Name: inputExchangeRoutingKey[0], Settings: connSettings},
+		Persistence: config.Persistence,
+		Senders:     func(uint64) []uint16 { return utils.NodeKeys(utils.ColumnFilterStage, config.ColumnFilterAmount) },
+		Accepts:     []messages.InnerMsgCode{messages.YearCandidateCode},
+		Process:     worker.process,
+		EOFTargets:  worker.eofTargets,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return worker, nil
 }
 
 func (w *YearFilterWorker) Run() {
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
+	done := make(chan struct{})
+	w.handleSignals(done)
+	defer close(done)
 	var wg sync.WaitGroup
-	wg.Add(1)
 
-	go func() {
-		defer wg.Done()
+	w.heartbeatResponder.Start()
+	w.node.Start()
+
+	utils.SpawnWithWG(&wg, func() {
 		w.inputExchange.StartConsuming(func(msg middleware.Message, ack, nack func()) {
 			w.handleMessage(msg, ack, nack)
 		})
-	}()
-
-	<-signals
-	slog.Info("Graceful shutdown started...")
-	w.inputExchange.StopConsuming()
+	})
 	wg.Wait()
 	w.shutdown()
 }
 
-func (w *YearFilterWorker) handleMessage(msg middleware.Message, ack, nack func()) {
-	switch msg.MsgCode {
-	case messages.YearCandidateCode:
-		if err := w.handleYearCandidates(msg); err != nil {
-			slog.Error("While handling YearCandidate batch", "err", err)
-			nack()
+func (w *YearFilterWorker) handleSignals(done chan struct{}) {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		select {
+		case <-signals:
+			slog.Info("Graceful shutdown started...")
+			w.inputExchange.StopConsuming()
+		case <-done:
 			return
 		}
-	case messages.EOFCode:
-		if err := w.handleEOF(msg); err != nil {
-			slog.Error("While handling EOF", "err", err)
-			nack()
-			return
-		}
-	default:
-		slog.Debug("Received unexpected inner message code", "code", msg.MsgCode)
-		nack()
-		return
-	}
-	ack()
+	}()
 }
 
-func (w *YearFilterWorker) handleYearCandidates(msg middleware.Message) error {
+func (w *YearFilterWorker) shutdown() {
+	w.heartbeatResponder.Stop()
+	// Antes de cerrar las conexiones: persiste y ackea lo pendiente.
+	w.node.Close()
+	if err := w.inputExchange.Close(); err != nil {
+		slog.Error("While closing input exchange", "err", err)
+	}
+	if err := w.outputExchangeEnglish.Close(); err != nil {
+		slog.Error("While closing english output exchange", "err", err)
+	}
+	if err := w.outputExchangeBio.Close(); err != nil {
+		slog.Error("While closing bio output exchange", "err", err)
+	}
+}
+
+func (w *YearFilterWorker) handleMessage(msg middleware.Message, ack, nack func()) {
+	w.node.Handle(msg, ack, nack)
+}
+
+func (w *YearFilterWorker) process(msg middleware.Message) ([]pipeline.Output, error) {
 	batch, err := messages.YearCandidateBatchFromBytes([]byte(msg.Body))
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	englishCandidates, bioCandidates := logic.FilterYearCandidates(*batch, w.year)
+	englishCandidates, bioCandidates := filterYearCandidates(*batch, w.year)
+	var outputs []pipeline.Output
 
 	// Agrupar EnglishCandidate por target node
 	englishByNode := make(map[int]generic.Batch[*messages.EnglishCandidate])
@@ -138,14 +176,12 @@ func (w *YearFilterWorker) handleYearCandidates(msg middleware.Message) error {
 		englishByNode[targetNode] = b
 	}
 	for node, b := range englishByNode {
-		englishMessage, err := middleware.NewMessage(msg.ClientID, messages.EnglishCandidateCode, &b)
-		if err != nil {
-			return err
-		}
 		routingKey := utils.GenerateRoutingKey(w.englishFilterPrefix, node)
-		if err := w.outputExchangeEnglish.SendToKey(*englishMessage, routingKey); err != nil {
-			return err
+		out, err := pipeline.NewOutput(w.outputExchangeEnglish, routingKey, messages.EnglishCandidateCode, &b)
+		if err != nil {
+			return nil, err
 		}
+		outputs = append(outputs, out)
 	}
 
 	// Agrupar BioCandidate por target node
@@ -160,57 +196,55 @@ func (w *YearFilterWorker) handleYearCandidates(msg middleware.Message) error {
 		bioByNode[targetNode] = b
 	}
 	for node, b := range bioByNode {
-		bioMessage, err := middleware.NewMessage(msg.ClientID, messages.BioCandidateCode, &b)
-		if err != nil {
-			return err
-		}
 		routingKey := utils.GenerateRoutingKey(w.bioFilterPrefix, node)
-		if err := w.outputExchangeBio.SendToKey(*bioMessage, routingKey); err != nil {
-			return err
+		out, err := pipeline.NewOutput(w.outputExchangeBio, routingKey, messages.BioCandidateCode, &b)
+		if err != nil {
+			return nil, err
 		}
+		outputs = append(outputs, out)
 	}
 
-	return nil
+	return outputs, nil
 }
 
-func (w *YearFilterWorker) handleEOF(msg middleware.Message) error {
-	w.recvEofCountMap[msg.ClientID]++
-	if w.recvEofCountMap[msg.ClientID] < w.columnFilterAmount {
-		return nil
-	}
-	delete(w.recvEofCountMap, msg.ClientID)
-
-	eof := messages.EofMsg{}
-	eofMessage, err := middleware.NewMessage(msg.ClientID, messages.EOFCode, &eof)
-	if err != nil {
-		return err
-	}
-
+func (w *YearFilterWorker) eofTargets(uint64) []pipeline.Target {
+	var targets []pipeline.Target
 	for n := 0; n < w.englishFilterAmount; n++ {
-		routingKey := utils.GenerateRoutingKey(w.englishFilterPrefix, n)
-		if err := w.outputExchangeEnglish.SendToKey(*eofMessage, routingKey); err != nil {
-			return err
-		}
+		targets = append(targets, pipeline.Target{Exchange: w.outputExchangeEnglish, Key: utils.GenerateRoutingKey(w.englishFilterPrefix, n)})
 	}
-
 	for n := 0; n < w.bioFilterAmount; n++ {
-		routingKey := utils.GenerateRoutingKey(w.bioFilterPrefix, n)
-		if err := w.outputExchangeBio.SendToKey(*eofMessage, routingKey); err != nil {
-			return err
-		}
+		targets = append(targets, pipeline.Target{Exchange: w.outputExchangeBio, Key: utils.GenerateRoutingKey(w.bioFilterPrefix, n)})
 	}
-
-	return nil
+	return targets
 }
 
-func (w *YearFilterWorker) shutdown() {
-	if err := w.inputExchange.Close(); err != nil {
-		slog.Error("While closing input exchange", "err", err)
+func filterYearCandidates(candidates generic.Batch[*messages.YearCandidate], year int) (generic.Batch[*messages.EnglishCandidate], generic.Batch[*messages.BioCandidate]) {
+	englishCandidates := messages.NewEmptyEnglishCandidateBatch(candidates.Len())
+	bioCandidates := messages.NewEmptyBioCandidateBatch(candidates.Len())
+	limitYear := time.Date(year+1, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+
+	for _, candidate := range candidates.Items {
+		if candidate.DateModified >= limitYear {
+			continue
+		}
+		englishCandidates.Add(&messages.EnglishCandidate{
+			ArticleID:    candidate.ArticleID,
+			DateModified: candidate.DateModified,
+			InLanguage:   candidate.InLanguage,
+			URL:          candidate.URL,
+		})
+		bioCandidates.Add(&messages.BioCandidate{
+			ArticleID: candidate.ArticleID,
+			ImageURL:  candidate.ImageURL,
+			Name:      candidate.Name,
+			Sections:  candidate.Sections,
+			URL:       candidate.URL,
+		})
 	}
-	if err := w.outputExchangeEnglish.Close(); err != nil {
-		slog.Error("While closing english output exchange", "err", err)
-	}
-	if err := w.outputExchangeBio.Close(); err != nil {
-		slog.Error("While closing bio output exchange", "err", err)
-	}
+
+	return englishCandidates, bioCandidates
+}
+
+func getNodeName(id int) string {
+	return fmt.Sprintf("year_filter_%d", id)
 }

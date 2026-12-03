@@ -1,0 +1,10 @@
+{
+    "exclude": [
+        "client",
+        "load_balancer",
+        "gateway",
+        "rabbitmq"
+    ],
+    "kill_interval_sec": 10,
+    "signal": "KILL"
+}
