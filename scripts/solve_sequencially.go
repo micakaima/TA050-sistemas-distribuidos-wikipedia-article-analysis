@@ -258,7 +258,7 @@ func obtainBio2020Articles(records []record.Record) ([]qresult.ImageArticle, err
 	bio2020Articles := make([]qresult.ImageArticle, candidates.Len())
 	downloaderConfig := img.DownloaderConfig{
 		MaxRetries:        3,
-		ClientTimeout:     10,
+		ClientTimeout:     2,
 		UserAgent:         "Wikipedia-Article-Analysis/1.0",
 		TimeLimit:         30,
 		StorageDir:        "./data/storage/images",

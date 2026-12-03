@@ -11,10 +11,10 @@ RECORD_START = re.compile(rb"^\d+,[^,\r\n]*,\s*https?://")
 ERROR_RULES = [
     (b"Internal error", "permanent"),
     (b"External API error: Status Not Found (Error 404)", "error_404"),
-    (b"External API error: Failed all attempts for download", "failed_all_attempts"),
+    (b"External API error: Failed all attempts", "failed_all_attempts"),
     (b"External API error: Missing Image URL Error", "missing_url"),
-    (b"External API error: Exceeded time limit for retries", "exceeded_time_limit"),
-    (b"External API error: Rate limit exceeded. Retry after 10m0s", "rate_limit_exceeded"),
+    (b"External API error: Exceeded time limit", "exceeded_time_limit"),
+    (b"External API error: Rate limit", "rate_limit_exceeded"),
 ]
 
 def load_config(config_path=CONFIG_FILE_PATH):
