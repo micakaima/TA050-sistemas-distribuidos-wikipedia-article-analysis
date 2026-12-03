@@ -749,7 +749,7 @@ services:
     - Q2_AGGREGATOR_AMOUNT=2
     - BIO_FILTER_AMOUNT=2
     - MAX_DOWNLOAD_RETRIES=3
-    - CLIENT_TIMEOUT=10
+    - CLIENT_TIMEOUT=2
     - USER_AGENT=Wikipedia-Article-Analysis/1.0_0
     - TIME_LIMIT=30
     - STORAGE_DIR=/app/storage/image_downloader
@@ -799,7 +799,7 @@ services:
     - Q2_AGGREGATOR_AMOUNT=2
     - BIO_FILTER_AMOUNT=2
     - MAX_DOWNLOAD_RETRIES=3
-    - CLIENT_TIMEOUT=10
+    - CLIENT_TIMEOUT=2
     - USER_AGENT=Wikipedia-Article-Analysis/1.0_1
     - TIME_LIMIT=30
     - STORAGE_DIR=/app/storage/image_downloader
