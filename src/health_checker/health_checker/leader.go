@@ -27,7 +27,7 @@ const (
 // transiciones de estado.
 type LeaderRole struct {
 	hc             *HealthChecker
-	bullyManager   *bully.BullyManager
+	b              *bully.BullyManager
 	sender         *HeartbeatSender
 	monitoredNodes map[string]NodeKind
 	stopCh         chan struct{}
@@ -39,7 +39,7 @@ func NewLeaderRole(checker *HealthChecker, bullyManager *bully.BullyManager) *Le
 	bufSize := max(1, len(checker.monitoredNodes))
 	return &LeaderRole{
 		hc:             checker,
-		bullyManager:   bullyManager,
+		b:              bullyManager,
 		monitoredNodes: make(map[string]NodeKind),
 		stopCh:         make(chan struct{}),
 		nodeDeadCh:     make(chan string, bufSize),
@@ -95,11 +95,11 @@ func (r *LeaderRole) raiseFallenNode(nodeName string) error {
 	}
 	if NodeKind(r.monitoredNodes[nodeName]) == NodePeer {
 		waitForPeerRestart(r.stopCh, 1*time.Second)
-		if err := r.bullyManager.SendCoordinatorTo(nodeId); err != nil {
+		if err := r.b.SendCoordinatorTo(nodeId); err != nil {
 			slog.Error("Could not reach peer for Coordinator Message", "peer", nodeId, "err", err)
 			return err
 		}
-		slog.Info(fmt.Sprintf("[LEADER] Sent Coordinator Message to: ID=%d", nodeId))
+		slog.Info(fmt.Sprintf("[LEADER] Sent Coordinator Message to: %s", r.b.GetNodeName(nodeId)))
 	}
 	if r.sender != nil && r.sender.running.Load() {
 		r.sender.restartHeartbeatsFor(nodeName)

@@ -186,7 +186,7 @@ func (m *BullyManager) handleIncomingElection(link *r.PeerLink) {
 			slog.Debug("While writing Election Ack message", "err", err)
 			return
 		}
-		slog.Info(fmt.Sprintf("Responded Ack for Election Msg from: ID=%d", candidateId))
+		slog.Info(fmt.Sprintf("Responded Ack for Election Msg from: %s", m.GetNodeName(int(candidateId))))
 		if m.leaderId.Load() == int32(m.config.Id) {
 			if err := m.SendCoordinatorTo(link.PeerId); err != nil {
 				slog.Debug("While writing Coordinator message", "err", err)
@@ -204,12 +204,16 @@ func (m *BullyManager) handleIncomingCoordinator(link *r.PeerLink) {
 		slog.Debug("While reading Coordinator message", "err", err)
 		return
 	}
-	slog.Info(fmt.Sprintf("Received Coordinator Message. New leader: %d", newLeader))
+	slog.Info(fmt.Sprintf("Received Coordinator Message. New leader: %s", m.GetNodeName(int(newLeader))))
 	m.SignalNewLeader(int32(newLeader))
 }
 
 func (m *BullyManager) LeaderId() int32 {
 	return m.leaderId.Load()
+}
+
+func (m *BullyManager) GetNodeName(id int) string {
+	return fmt.Sprintf("%s_%d", m.config.NodePrefix, id)
 }
 
 func (hc *BullyManager) RequestElection() {

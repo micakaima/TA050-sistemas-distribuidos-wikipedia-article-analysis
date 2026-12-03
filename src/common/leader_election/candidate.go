@@ -82,7 +82,7 @@ func (r *CandidateRole) collectVote(candidate int, resultsCh chan Vote) {
 		return
 	}
 
-	slog.Info(fmt.Sprintf("Sent Election Message to: ID=%d", candidate))
+	slog.Info(fmt.Sprintf("Sent Election Message to: %s", r.b.GetNodeName(candidate)))
 
 	vote, ok := r.awaitVoteAnswer(candidate, ackCh)
 	if !ok {
@@ -124,13 +124,13 @@ func (r *CandidateRole) awaitVoteAnswer(candidate int, ackCh <-chan struct{}) (V
 		if r.isStopped() {
 			return Vote{}, false
 		}
-		slog.Info(fmt.Sprintf("Received Election Ack from: ID=%d", candidate))
+		slog.Info(fmt.Sprintf("Received Election Ack from: %s", r.b.GetNodeName(candidate)))
 		return Vote{ack: true, leaderProposal: int32(candidate)}, true
 	case <-timer.C:
 		if r.isStopped() {
 			return Vote{}, false
 		}
-		slog.Info(fmt.Sprintf("Timeout Election Message for: ID=%d", candidate))
+		slog.Info(fmt.Sprintf("Timeout Election Message for: %s", r.b.GetNodeName(candidate)))
 		return Vote{ack: false, leaderProposal: -1}, true
 	}
 }

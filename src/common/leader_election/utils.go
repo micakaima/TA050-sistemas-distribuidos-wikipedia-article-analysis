@@ -48,7 +48,7 @@ func (m *BullyManager) BroadcastCoordinator() {
 			slog.Error("Could not reach peer for Coordinator Message", "peer", peerId, "err", err)
 			continue
 		}
-		slog.Info(fmt.Sprintf("Sent Coordinator Message to: ID=%d", peerId))
+		slog.Info(fmt.Sprintf("Sent Coordinator Message to: %s", m.GetNodeName(peerId)))
 	}
 }
 

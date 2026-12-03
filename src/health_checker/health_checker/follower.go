@@ -19,7 +19,7 @@ import (
 // transiciones de estado.
 type FollowerRole struct {
 	hc                  *HealthChecker
-	bullyManager        *bully.BullyManager
+	b                   *bully.BullyManager
 	responder           *HeartbeatResponder
 	leaderId            int32
 	stopCh              chan struct{}
@@ -30,7 +30,7 @@ type FollowerRole struct {
 func NewFollowerRole(checker *HealthChecker, bullyManager *bully.BullyManager, leaderId int32) *FollowerRole {
 	return &FollowerRole{
 		hc:                  checker,
-		bullyManager:        bullyManager,
+		b:                   bullyManager,
 		leaderId:            leaderId,
 		stopCh:              make(chan struct{}),
 		leaderAliveUpdateCh: make(chan struct{}, 1),
@@ -79,11 +79,11 @@ func (r *FollowerRole) monitorLeaderLoop() {
 			}
 			resetTimer(timer, timeout)
 		case <-timer.C:
-			if r.isStopped() || r.bullyManager.LeaderId() != r.leaderId {
+			if r.isStopped() || r.b.LeaderId() != r.leaderId {
 				return
 			}
-			slog.Info(fmt.Sprintf("[FOLLOWER] Detected Leader Dead: ID=%d", r.leaderId))
-			r.bullyManager.RequestElection()
+			slog.Info(fmt.Sprintf("[FOLLOWER] Detected Leader Dead: %s", r.b.GetNodeName(int(r.leaderId))))
+			r.b.RequestElection()
 			return
 		}
 	}
