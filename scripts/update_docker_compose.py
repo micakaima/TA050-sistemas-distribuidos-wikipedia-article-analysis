@@ -251,11 +251,8 @@ def generate_image_downloader_containers(docker_compose, config):
 
 def rate_limit_env(config):
     """Coordinacion del rate limit de la API entre los image_downloaders (lider elegido con Bully).
-    Los parametros de prueba aceptan un override desde el entorno del host, p. ej.
-    `SIMULATED_429_PROB=0.2 docker compose up`, sin regenerar el compose."""
+    Los parametros aceptan un override desde el entorno del host, sin regenerar el compose."""
     tunables = {
-        "SIMULATED_429_PROB": config["simulated_429_prob"],
-        "SIMULATED_RETRY_AFTER_SEC": config["simulated_retry_after_sec"],
         "RL_MAX_PAUSE_SEC": config["rl_max_pause_sec"],
         "STORAGE_READ": str(config["storage_read"]).lower(),
         "STORAGE_WRITE": str(config["storage_write"]).lower(),

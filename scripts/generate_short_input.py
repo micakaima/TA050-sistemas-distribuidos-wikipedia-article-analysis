@@ -70,7 +70,6 @@ def parse_arguments(config):
     parser.add_argument("--output-dir", type=str, default=config["input_base_path"], help=f"Where input_<id>/ directories are written (default: {config["input_base_path"]})")
     parser.add_argument("--no-cache", action="store_true", help="Disable cache and force download via kagglehub")
     parser.add_argument("--offline", action="store_true", help="Never download from Kaggle: only use the shards already in the cache")
-    parser.add_argument("--dry-run", action="store_true", help="Only print the plan (rows and estimated size per client); write nothing")
     return parser.parse_args()
 
 
@@ -371,10 +370,6 @@ def main():
         planned_rows = [rows] * clients_to_plan
     start_row = sum(planned_rows[:client_ids[0]])
     rows_per_client = [planned_rows[c] for c in client_ids]
-
-    if args.dry_run:
-        print("[DRY-RUN] Nothing written.")
-        return
 
     if use_cache:
         backup_existing_inputs_to_cache(args.cache_dir, config)

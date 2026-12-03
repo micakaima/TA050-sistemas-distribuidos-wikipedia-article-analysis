@@ -179,23 +179,6 @@ func loadRateLimitConfig() (image_downloader.RateLimitConfig, error) {
 	if cfg.DownloaderAmount <= 0 {
 		return cfg, errors.New("IMAGE_DOWNLOADER_AMOUNT must be positive")
 	}
-
-	// Opcionales: inyeccion de 429 simulados para pruebas.
-	if raw := os.Getenv("SIMULATED_429_PROB"); raw != "" {
-		prob, err := strconv.ParseFloat(raw, 64)
-		if err != nil || prob < 0 || prob > 1 {
-			return cfg, errors.New("SIMULATED_429_PROB must be a number between 0 and 1")
-		}
-		cfg.Simulated429Prob = prob
-	}
-	cfg.Simulated429RetryAfterSec = 5
-	if raw := os.Getenv("SIMULATED_RETRY_AFTER_SEC"); raw != "" {
-		seconds, err := strconv.Atoi(raw)
-		if err != nil || seconds <= 0 {
-			return cfg, errors.New("SIMULATED_RETRY_AFTER_SEC must be a positive number")
-		}
-		cfg.Simulated429RetryAfterSec = seconds
-	}
 	return cfg, nil
 }
 

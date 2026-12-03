@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math/rand/v2"
 	"net/http"
 	"strconv"
 	"strings"
@@ -36,10 +35,8 @@ type DownloaderConfig struct {
 	// Si es true, las respuestas definitivas de la API (200 y 404) se guardan en StorageDir.
 	StorageWrite bool
 	// Gate coordina el rate limit entre nodos. Si es nil, el Downloader se coordina solo.
-	Gate                      RateGate
-	DefaultRetryAfter         time.Duration
-	Simulated429Prob          float64
-	Simulated429RetryAfterSec int
+	Gate              RateGate
+	DefaultRetryAfter time.Duration
 }
 
 type Downloader struct {
@@ -59,13 +56,6 @@ func NewDownloader(config DownloaderConfig) (*Downloader, error) {
 	}
 
 	client := &http.Client{Timeout: time.Duration(config.ClientTimeout) * time.Second}
-	if config.Simulated429Prob > 0 {
-		client.Transport = &simulatedRateLimit{
-			next:          http.DefaultTransport,
-			prob:          config.Simulated429Prob,
-			retryAfterSec: max(config.Simulated429RetryAfterSec, 1),
-		}
-	}
 	gate := config.Gate
 	if gate == nil {
 		gate = &localGate{}
@@ -304,24 +294,4 @@ func (g *localGate) ReportRateLimited(_ context.Context, retryAfter time.Duratio
 		g.until = until
 	}
 	return nil
-}
-
-type simulatedRateLimit struct {
-	next          http.RoundTripper
-	prob          float64
-	retryAfterSec int
-}
-
-func (s *simulatedRateLimit) RoundTrip(req *http.Request) (*http.Response, error) {
-	if rand.Float64() >= s.prob {
-		return s.next.RoundTrip(req)
-	}
-	slog.Info("Simulated 429 injected", "url", req.URL.String())
-	return &http.Response{
-		StatusCode: http.StatusTooManyRequests,
-		Status:     "429 Too Many Requests (simulated)",
-		Header:     http.Header{"Retry-After": []string{strconv.Itoa(s.retryAfterSec)}},
-		Body:       io.NopCloser(strings.NewReader("")),
-		Request:    req,
-	}, nil
 }

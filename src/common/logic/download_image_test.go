@@ -228,31 +228,3 @@ func TestDownloadBatch_LocalGatePausesAfter429(t *testing.T) {
 		t.Fatalf("sin coordinacion el nodo igual debe respetar el Retry-After (espero %v)", waited)
 	}
 }
-
-func TestDownloadBatch_Simulated429(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("ok"))
-	}))
-	defer ts.Close()
-
-	gate := &fakeGate{}
-	downloader, err := NewDownloader(DownloaderConfig{
-		MaxRetries: 1, ClientTimeout: 2, UserAgent: "TestAgent", TimeLimit: 2,
-		StorageDir: t.TempDir(), Gate: gate, Simulated429Prob: 1,
-		Simulated429RetryAfterSec: 3,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Con probabilidad 1 nunca llega a la API: el gate falso no frena y se reintenta sin fin,
-	// asi que se corta con un contexto.
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	_, err = downloader.DownloadBatch(ctx, singleBatch(ts.URL))
-	if !errors.Is(err, ErrInterrupted) {
-		t.Fatalf("se esperaba ErrInterrupted, obtenido %v", err)
-	}
-	if gate.reports.Load() == 0 || time.Duration(gate.lastRetry.Load()) != 3*time.Second {
-		t.Fatalf("el 429 simulado deberia reportarse con Retry-After 3s (reportes=%d)", gate.reports.Load())
-	}
-}

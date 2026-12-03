@@ -68,8 +68,6 @@
         "rl_sync_window_ms": 3000,
         "rl_max_pause_sec": 1200,
         "rl_default_retry_after_sec": 5,
-        "simulated_429_prob": 0,
-        "simulated_retry_after_sec": 5,
         "rabbitmq_consumer_timeout_ms": 1800000
     },
     "persistence": {

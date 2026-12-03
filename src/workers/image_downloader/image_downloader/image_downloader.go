@@ -57,8 +57,6 @@ type RateLimitConfig struct {
 	SyncWindowMs              int
 	MaxPauseSec               int
 	DefaultRetryAfterSec      int
-	Simulated429Prob          float64
-	Simulated429RetryAfterSec int
 }
 
 type ImageDownloaderWorker struct {
@@ -126,17 +124,15 @@ func New(config Config) (*ImageDownloaderWorker, error) {
 	}
 
 	downloader, err := logic.NewDownloader(logic.DownloaderConfig{
-		MaxRetries:                config.MaxDownloadRetries,
-		ClientTimeout:             config.ClientTimeout,
-		UserAgent:                 config.UserAgent,
-		TimeLimit:                 config.TimeLimit,
-		StorageDir:                config.StorageDir,
-		StorageRead:               config.StorageRead,
-		StorageWrite:              config.StorageWrite,
-		Gate:                      rateCoordinator,
-		DefaultRetryAfter:         time.Duration(rl.DefaultRetryAfterSec) * time.Second,
-		Simulated429Prob:          rl.Simulated429Prob,
-		Simulated429RetryAfterSec: rl.Simulated429RetryAfterSec,
+		MaxRetries:        config.MaxDownloadRetries,
+		ClientTimeout:     config.ClientTimeout,
+		UserAgent:         config.UserAgent,
+		TimeLimit:         config.TimeLimit,
+		StorageDir:        config.StorageDir,
+		StorageRead:       config.StorageRead,
+		StorageWrite:      config.StorageWrite,
+		Gate:              rateCoordinator,
+		DefaultRetryAfter: time.Duration(rl.DefaultRetryAfterSec) * time.Second,
 	})
 	if err != nil {
 		inputExchange.Close()
