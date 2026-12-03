@@ -508,6 +508,7 @@ def generate_health_checker_containers(docker_compose, config):
         if any(service_name.startswith(f"{node_type}_") for node_type in monitored_types):
             target_containers.append(service_def.get("container_name", service_name))
     monitored_nodes_str = ",".join(target_containers)
+    depends_list = [f"column_filter_{j}" for j in range(config["cant_column_filters"])]
     for i in range(config["cant_health_checkers"]):
         container_name = f"health_checker_{i}"
         docker_compose["services"][container_name] = {
@@ -516,6 +517,7 @@ def generate_health_checker_containers(docker_compose, config):
                 "dockerfile": "src/health_checker/Dockerfile",
             },
             "container_name": container_name,
+            "depends_on": depends_list,
             "environment": [
                 f"ID={i}",
                 f"MONITORED_NODES={monitored_nodes_str}",
