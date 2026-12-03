@@ -68,7 +68,7 @@ func (r *CandidateRole) collectVote(candidate int, resultsCh chan Vote) {
 		if r.isStopped() {
 			return
 		}
-		slog.Debug("While writing Election message", "err", err)
+		slog.Info(fmt.Sprintf("Could not collect vote from: %s", r.b.GetNodeName(candidate)))
 		resultsCh <- Vote{ack: false, leaderProposal: -1}
 		return
 	}

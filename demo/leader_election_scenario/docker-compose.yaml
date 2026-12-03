@@ -4,6 +4,7 @@ services:
       context: ../..
       dockerfile: src/health_checker/Dockerfile
     container_name: health_checker_0
+    depends_on: &id001 []
     environment:
     - ID=0
     - MONITORED_NODES=
@@ -30,6 +31,7 @@ services:
       context: ../..
       dockerfile: src/health_checker/Dockerfile
     container_name: health_checker_1
+    depends_on: *id001
     environment:
     - ID=1
     - MONITORED_NODES=
@@ -56,6 +58,7 @@ services:
       context: ../..
       dockerfile: src/health_checker/Dockerfile
     container_name: health_checker_2
+    depends_on: *id001
     environment:
     - ID=2
     - MONITORED_NODES=
