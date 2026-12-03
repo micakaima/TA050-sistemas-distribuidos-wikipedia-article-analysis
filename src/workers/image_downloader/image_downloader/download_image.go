@@ -44,6 +44,7 @@ type Downloader struct {
 	maxRetries        int
 	userAgent         string
 	timeLimit         time.Duration
+	maxRateLimitWait  time.Duration
 	storage           *ImageStorage
 	gate              RateGate
 	defaultRetryAfter time.Duration
@@ -69,6 +70,7 @@ func NewDownloader(config DownloaderConfig) (*Downloader, error) {
 		maxRetries:        config.MaxRetries,
 		userAgent:         config.UserAgent,
 		timeLimit:         time.Duration(config.TimeLimit) * time.Second,
+		maxRateLimitWait:  time.Duration(config.ClientTimeout) * time.Second,
 		storage:           storage,
 		gate:              gate,
 		defaultRetryAfter: defaultRetryAfter,
@@ -137,15 +139,47 @@ func (d *Downloader) fromStorageIfPaused(targetUrl string, articleID int) ([]byt
 	return nil, nil, false
 }
 
+func (d *Downloader) waitGate(ctx context.Context, deadline time.Time, articleID int) error {
+	waitCtx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	err := d.gate.WaitAllowed(waitCtx)
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() == nil && errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
+		if !d.gate.Paused() {
+			return nil
+		}
+		slog.Warn("RL max wait exceeded, skipping API request", "article_id", articleID, "max_wait", d.maxRateLimitWait)
+		return ErrRateLimited
+	}
+	return interrupted(ctx)
+}
+
+func (d *Downloader) reportRateLimited(ctx context.Context, deadline time.Time, retryAfter time.Duration, articleID int) error {
+	reportCtx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	err := d.gate.ReportRateLimited(reportCtx, retryAfter)
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() == nil && errors.Is(reportCtx.Err(), context.DeadlineExceeded) {
+		slog.Warn("RL max wait exceeded while reporting rate limit", "article_id", articleID, "max_wait", d.maxRateLimitWait)
+		return ErrRateLimited
+	}
+	return interrupted(ctx)
+}
+
 func (d *Downloader) requestBytesFromAPI(ctx context.Context, targetUrl string, articleID int) ([]byte, error) {
 	var waited time.Duration
+	rateLimitDeadline := time.Now().Add(d.maxRateLimitWait)
 
 	for attempt := 0; attempt < d.maxRetries; attempt++ {
 		if data, err, ok := d.fromStorageIfPaused(targetUrl, articleID); ok {
 			return data, err
 		}
-		if err := d.gate.WaitAllowed(ctx); err != nil {
-			return nil, interrupted(ctx)
+		if err := d.waitGate(ctx, rateLimitDeadline, articleID); err != nil {
+			return nil, err
 		}
 
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetUrl, nil)
@@ -187,8 +221,8 @@ func (d *Downloader) requestBytesFromAPI(ctx context.Context, targetUrl string, 
 
 		if resp.StatusCode == http.StatusTooManyRequests {
 			slog.Warn("Received 429 Too Many Requests", "article_id", articleID)
-			if err := d.gate.ReportRateLimited(ctx, d.retryAfterOf(resp)); err != nil {
-				return nil, interrupted(ctx)
+			if err := d.reportRateLimited(ctx, rateLimitDeadline, d.retryAfterOf(resp), articleID); err != nil {
+				return nil, err
 			}
 			attempt--
 			continue

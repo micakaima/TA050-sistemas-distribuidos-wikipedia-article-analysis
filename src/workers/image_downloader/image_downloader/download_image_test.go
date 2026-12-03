@@ -228,3 +228,59 @@ func TestDownloadBatch_LocalGatePausesAfter429(t *testing.T) {
 		t.Fatalf("sin coordinacion el nodo igual debe respetar el Retry-After (espero %v)", waited)
 	}
 }
+
+func assertRateLimitedWithin(t *testing.T, downloader *Downloader, imageURL string, maxElapsed time.Duration) {
+	t.Helper()
+	started := time.Now()
+	res, err := downloader.DownloadBatch(context.Background(), singleBatch(imageURL))
+	elapsed := time.Since(started)
+	if err != nil {
+		t.Fatalf("DownloadBatch: %v", err)
+	}
+	if got := res.ResultArticles.Items[0].Error; got != ErrRateLimited.Error() {
+		t.Fatalf("se esperaba el error %q, obtenido %q", ErrRateLimited.Error(), got)
+	}
+	if elapsed > maxElapsed {
+		t.Fatalf("se espero %v, el maximo era %v", elapsed, maxElapsed)
+	}
+}
+
+func TestDownloadBatch_429WithLongRetryAfterGivesUpAfterMaxWait(t *testing.T) {
+	var requests atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Retry-After", "600")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer ts.Close()
+
+	assertRateLimitedWithin(t, newTestDownloader(t, t.TempDir()), ts.URL, 2500*time.Millisecond)
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("durante la pausa no se debe volver a llamar a la API, hubo %d requests", got)
+	}
+}
+
+type pausedGate struct{}
+
+func (pausedGate) WaitAllowed(ctx context.Context) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func (pausedGate) Paused() bool { return true }
+
+func (pausedGate) ReportRateLimited(context.Context, time.Duration) error { return nil }
+
+func TestDownloadBatch_PausedGateGivesUpAfterMaxWait(t *testing.T) {
+	var requests atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		_, _ = w.Write([]byte("never-requested"))
+	}))
+	defer ts.Close()
+
+	assertRateLimitedWithin(t, newGatedDownloader(t, t.TempDir(), pausedGate{}), ts.URL, 2500*time.Millisecond)
+	if got := requests.Load(); got != 0 {
+		t.Fatalf("con la pausa activa no se debe llamar a la API, hubo %d requests", got)
+	}
+}
