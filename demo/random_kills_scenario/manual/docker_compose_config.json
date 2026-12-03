@@ -76,7 +76,7 @@
         "prefetch_count": 10,
         "commit_batch_size": 10,
         "commit_interval_ms": 100,
-        "fsync_enabled": false,
+        "fsync_enabled": true,
         "state_dir": "/app/state",
         "host_state_dir": "./data/state",
         "tombstone_ttl_sec": 600,
