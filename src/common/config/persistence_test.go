@@ -10,7 +10,7 @@ func TestLoadPersistenceDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if cfg.Prefetch != 10 || cfg.CommitBatchSize != 10 || cfg.CommitInterval != 100*time.Millisecond || cfg.Fsync {
+	if cfg.Prefetch != 10 || cfg.CommitBatchSize != 10 || cfg.CommitInterval != 100*time.Millisecond || !cfg.Fsync {
 		t.Errorf("unexpected defaults: %+v", cfg)
 	}
 }
@@ -35,9 +35,9 @@ func TestLoadPersistenceRejectsBatchGreaterThanPrefetch(t *testing.T) {
 }
 
 func TestLoadPersistenceParsesPythonBooleans(t *testing.T) {
-	t.Setenv("FSYNC_ENABLED", "True")
+	t.Setenv("FSYNC_ENABLED", "False")
 	cfg, err := LoadPersistence()
-	if err != nil || !cfg.Fsync {
-		t.Errorf("expected fsync enabled, got %+v (err %v)", cfg, err)
+	if err != nil || cfg.Fsync {
+		t.Errorf("expected fsync disabled, got %+v (err %v)", cfg, err)
 	}
 }

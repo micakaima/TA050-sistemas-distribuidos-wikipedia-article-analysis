@@ -47,7 +47,7 @@ func LoadPersistence() (Persistence, error) {
 		return Persistence{}, err
 	}
 
-	fsync := false
+	fsync := true
 	if value := os.Getenv("FSYNC_ENABLED"); value != "" {
 		if fsync, err = strconv.ParseBool(value); err != nil {
 			return Persistence{}, fmt.Errorf("FSYNC_ENABLED must be a boolean: %w", err)
