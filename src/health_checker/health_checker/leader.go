@@ -93,8 +93,8 @@ func (r *LeaderRole) raiseFallenNode(nodeName string) error {
 		slog.Error(fmt.Sprintf("While restarting container %s", nodeName), "err", err)
 		return err
 	}
+	waitForPeerRestart(r.stopCh, 1*time.Second)
 	if NodeKind(r.monitoredNodes[nodeName]) == NodePeer {
-		waitForPeerRestart(r.stopCh, 1*time.Second)
 		if err := r.b.SendCoordinatorTo(nodeId); err != nil {
 			slog.Error("Could not reach peer for Coordinator Message", "peer", nodeId, "err", err)
 			return err

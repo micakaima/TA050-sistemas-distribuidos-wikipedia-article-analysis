@@ -169,10 +169,15 @@ func (client *Client) runSession() error {
 	defer client.closeConn()
 	slog.Info("[CLIENT] Connected to gateway", "gateway", serverHost)
 
+	start := time.Now()
 	if err := client.sendWikiRecords(); err != nil {
 		return err
 	}
-	return client.recvQueriesAnswers()
+	if err := client.recvQueriesAnswers(); err != nil {
+		return err
+	}
+	slog.Info(fmt.Sprintf("[CLIENT] Total Time Elapsed: %v", time.Since(start)))
+	return nil
 }
 
 func (client *Client) setConn(conn net.Conn) bool {
