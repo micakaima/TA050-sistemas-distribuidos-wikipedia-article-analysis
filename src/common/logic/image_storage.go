@@ -15,25 +15,17 @@ const (
 	imageFileExt    = ".img"
 	notFoundFileExt = ".noimage"
 	tmpFileMarker   = ".tmp-"
-	// Un .tmp mas viejo que esto se considera huerfano (un nodo murio antes del rename). El margen
-	// evita borrar el .tmp que otra replica esta escribiendo en el volumen compartido.
-	orphanTmpAge = time.Minute
+	orphanTmpAge    = time.Minute
 )
 
-// StoredKind indica que encontro el storage para una ImageURL.
 type StoredKind int
 
 const (
-	StoredNone     StoredKind = iota // no hay nada guardado
-	StoredImage                      // hay bytes de la imagen (la API respondio 200)
-	StoredNotFound                   // la API respondio 404 para esa URL
+	StoredNone StoredKind = iota
+	StoredImage
+	StoredNotFound
 )
 
-// ImageStorage guarda en disco las respuestas definitivas de la API (200 y 404) por ImageURL.
-// Es una cache global compartida entre clientes y replicas: solo guarda lo que la API devolvio,
-// por lo que servir desde aca no cambia el resultado de Q2.
-// Cada archivo se escribe a un .tmp y se publica con rename: un corte abrupto deja a lo sumo un
-// .tmp huerfano, nunca un archivo truncado con el nombre final.
 type ImageStorage struct {
 	dir   string
 	read  bool
@@ -41,12 +33,11 @@ type ImageStorage struct {
 }
 
 // read habilita Load (fallback y lectura durante pausas); write habilita los Save.
-// Son independientes: con read=false el storage se ignora al resolver imagenes.
 func NewImageStorage(dir string, read, write bool) (*ImageStorage, error) {
 	if dir == "" {
 		return nil, fmt.Errorf("%s Storage directory is required", InternalErrorPrefix)
 	}
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("%s failed to prepare storage dir %s: %w", InternalErrorPrefix, dir, err)
 	}
 	info, err := os.Stat(dir)
@@ -63,8 +54,6 @@ func (s *ImageStorage) basePath(imageURL string) string {
 	return filepath.Join(s.dir, fmt.Sprintf("%016x", utils.HashString(imageURL)))
 }
 
-// Load busca la respuesta guardada para imageURL. Una imagen vacia se ignora (no es valida).
-// Con la lectura deshabilitada siempre devuelve StoredNone.
 func (s *ImageStorage) Load(imageURL string) ([]byte, StoredKind) {
 	if !s.read {
 		return nil, StoredNone
@@ -79,7 +68,6 @@ func (s *ImageStorage) Load(imageURL string) ([]byte, StoredKind) {
 	return nil, StoredNone
 }
 
-// SaveImage guarda los bytes que devolvio la API. Si la escritura esta deshabilitada no hace nada.
 func (s *ImageStorage) SaveImage(imageURL string, data []byte) {
 	if len(data) == 0 {
 		return
@@ -87,18 +75,16 @@ func (s *ImageStorage) SaveImage(imageURL string, data []byte) {
 	s.save(s.basePath(imageURL)+imageFileExt, data)
 }
 
-// SaveNotFound guarda que la API respondio 404 para imageURL.
 func (s *ImageStorage) SaveNotFound(imageURL string) {
 	s.save(s.basePath(imageURL)+notFoundFileExt, []byte(Error404Error))
 }
 
-// Un fallo al escribir solo se loguea: el storage es una mejora y no debe frenar la descarga.
 func (s *ImageStorage) save(target string, data []byte) {
 	if !s.write {
 		return
 	}
 	if _, err := os.Stat(target); err == nil {
-		return // ya guardado (por este nodo o por otra replica)
+		return
 	}
 	if err := writeFileAtomic(target, data); err != nil {
 		slog.Warn("Failed to save image in storage", "file", filepath.Base(target), "err", err)
@@ -107,7 +93,7 @@ func (s *ImageStorage) save(target string, data []byte) {
 
 func writeFileAtomic(target string, data []byte) error {
 	tmp := fmt.Sprintf("%s%s%d-%d", target, tmpFileMarker, os.Getpid(), time.Now().UnixNano())
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err
 	}

@@ -11,10 +11,12 @@ import (
 	"TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/middleware"
 )
 
-const client = uint64(77)
-const dataCode = messages.VocabularyCode
-const senderA, senderB = uint16(1), uint16(2)
-const self = uint16(9)
+const (
+	client           = uint64(77)
+	dataCode         = messages.VocabularyCode
+	senderA, senderB = uint16(1), uint16(2)
+	self             = uint16(9)
+)
 
 type harness struct {
 	t      *testing.T
@@ -52,7 +54,6 @@ func init() {
 	checkLocks = true
 }
 
-// start levanta un nodo sobre dir; llamarlo de nuevo sin Close simula un SIGKILL.
 func start(t *testing.T, dir string, batch int, kind func(*middleware.MockMiddleware) Config) *harness {
 	t.Helper()
 	return startWithInterval(t, dir, batch, time.Hour, kind)

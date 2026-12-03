@@ -26,11 +26,9 @@ type Persistence struct {
 	StateDir          string
 	TombstoneTTL      time.Duration
 	DuplicateSendProb float64
-	// TraceMessages registra MR/MP/ME en nivel Info.
-	TraceMessages bool
+	TraceMessages     bool
 }
 
-// LoadPersistence lee la configuración del entorno, aplicando valores por defecto.
 func LoadPersistence() (Persistence, error) {
 	prefetch, err := intEnv("PREFETCH_COUNT", defaultPrefetch)
 	if err != nil {

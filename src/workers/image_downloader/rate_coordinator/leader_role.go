@@ -11,12 +11,11 @@ import (
 	external "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/external/codec"
 )
 
-// Conexion de una replica hacia el lider.
 type replicaConn struct {
 	id      uint32
 	conn    net.Conn
 	writeMu sync.Mutex
-	acked   atomic.Uint64 // ultimo reporte de esta replica ya procesado
+	acked   atomic.Uint64
 }
 
 // Rol de lider: dueño de la pausa global. Atiende las conexiones de las replicas, procesa sus
@@ -51,7 +50,6 @@ func (r *leaderRole) Start() {
 	rc.signalLocked()
 	rc.mu.Unlock()
 
-	// Toma lo que dejo el lider anterior en este nodo y lo propio de cuando era replica.
 	if stored := rc.store.Load(); stored > 0 {
 		rc.extendPause(stored, "disk")
 	}
@@ -86,8 +84,6 @@ func (r *leaderRole) closeReplicas() {
 	}
 }
 
-// Espera la ventana de sincronizacion (o a que esten todas las replicas) para confirmarse, y
-// mientras tanto reenvia periodicamente la orden vigente como señal de vida.
 func (r *leaderRole) syncAndKeepaliveLoop() {
 	rc := r.rc
 	syncTimer := time.NewTimer(rc.cfg.SyncWindow)
@@ -159,7 +155,6 @@ func (r *leaderRole) unregister(rep *replicaConn) {
 	}
 }
 
-// Envia la orden vigente a una replica. Si no se puede escribir, la conexion se da por rota.
 func (r *leaderRole) sendPause(rep *replicaConn) {
 	r.rc.mu.Lock()
 	until := r.rc.pauseUntil
@@ -187,7 +182,6 @@ func (r *leaderRole) broadcastPause() {
 	}
 }
 
-// Atiende a una replica: handshake y reportes. Si este nodo no es lider, cierra la conexion.
 func (rc *RateCoordinator) serveReplica(conn net.Conn) {
 	defer conn.Close()
 
@@ -216,8 +210,7 @@ func (rc *RateCoordinator) serveReplica(conn net.Conn) {
 	defer role.unregister(rep)
 	slog.Info("RL [LEADER] replica connected", "replica", nodeID, "known_pause_ms", knownPauseUntil)
 
-	// La replica puede conocer una pausa que este lider no (p. ej. el lider anterior cayo
-	// antes de difundirla): se adopta y se informa a todos.
+	// La réplica puede conocer una pausa que este líder no (el anterior cayó antes de difundirla).
 	if rc.extendPause(knownPauseUntil, fmt.Sprintf("hello-from-%d", nodeID)) {
 		role.broadcastPause()
 	} else {
@@ -244,7 +237,7 @@ func (rc *RateCoordinator) serveReplica(conn net.Conn) {
 			role.broadcastPause()
 		} else {
 			slog.Info("RL [LEADER] report did not extend the pause", "replica", nodeID)
-			role.sendPause(rep) // igual se le responde: es el ack de su reporte
+			role.sendPause(rep)
 		}
 	}
 }

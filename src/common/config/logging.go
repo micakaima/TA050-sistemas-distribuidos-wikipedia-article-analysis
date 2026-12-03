@@ -5,8 +5,7 @@ import (
 	"os"
 )
 
-// SetupLogging aplica el nivel de log de LOG_LEVEL (debug, info, warn o error). Sin la variable,
-// o con un valor inválido, queda en Info: un error de tipeo no debe impedir que el nodo levante.
+// SetupLogging aplica el nivel de log de LOG_LEVEL (debug, info, warn o error).
 func SetupLogging() {
 	value := os.Getenv("LOG_LEVEL")
 	if value == "" {

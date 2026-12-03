@@ -60,7 +60,6 @@ func (r *followerRole) isStopped() bool {
 	}
 }
 
-// Espera delay o hasta que el rol se detenga. Devuelve false si se detuvo.
 func (r *followerRole) sleep(delay time.Duration) bool {
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
@@ -112,7 +111,6 @@ func (r *followerRole) electIfLeaderSilent(lastHeard *atomic.Int64) {
 	r.rc.bully.RequestElection()
 }
 
-// Una conexion con el lider: handshake, lectura de ordenes y envio de reportes.
 func (r *followerRole) session(conn net.Conn, lastHeard *atomic.Int64) {
 	rc := r.rc
 	if err := external.WriteRLHello(conn, uint32(rc.cfg.ID), rc.PauseUntil()); err != nil {
@@ -188,7 +186,6 @@ func (r *followerRole) readLoop(conn net.Conn, lastHeard *atomic.Int64) error {
 	}
 }
 
-// Adopta la orden del lider.
 func (r *followerRole) onPause(untilMs int64, acked uint64, ready bool) {
 	rc := r.rc
 	rc.extendPause(untilMs, "leader-order")

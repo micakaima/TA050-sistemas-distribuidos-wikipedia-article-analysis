@@ -17,9 +17,8 @@ type Tombstones struct {
 	finished map[uint64]struct{}
 }
 
-// LoadTombstones recupera <dir>/finished.log y descarta las entradas más viejas que ttl.
 func LoadTombstones(dir string, fsync bool, ttl time.Duration) (*Tombstones, error) {
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
 	path := filepath.Join(dir, tombstonesFileName)
@@ -46,7 +45,6 @@ func LoadTombstones(dir string, fsync bool, ttl time.Duration) (*Tombstones, err
 	if err != nil {
 		return nil, err
 	}
-	// Reescribir descarta tanto las entradas vencidas como una cola corrupta.
 	if err := WriteAtomic(path, alive, fsync); err != nil {
 		return nil, err
 	}
@@ -57,7 +55,6 @@ func LoadTombstones(dir string, fsync bool, ttl time.Duration) (*Tombstones, err
 	return &Tombstones{wal: wal, finished: finished}, nil
 }
 
-// Add persiste que el cliente terminó.
 func (t *Tombstones) Add(clientID uint64) error {
 	payload := protocol.SerializeUint64(clientID)
 	payload = append(payload, protocol.SerializeInt64(time.Now().UnixMilli())...)

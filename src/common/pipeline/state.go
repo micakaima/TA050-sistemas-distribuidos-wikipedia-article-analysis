@@ -4,15 +4,15 @@ import "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/persis
 
 // upstreamState es lo recibido de un emisor para un cliente.
 type upstreamState struct {
-	seen     map[uint64]struct{} // msg_id de datos ya aplicados
+	seen     map[uint64]struct{}
 	eofSeen  bool
 	eofCount uint64
 }
 
-// clientState es el estado en memoria de un cliente; se reconstruye completo desde su WAL.
+// clientState es el estado en memoria de un cliente
 type clientState struct {
 	upstream map[uint16]*upstreamState
-	sent     map[string]uint64 // mensajes de datos enviados por routing key
+	sent     map[string]uint64
 }
 
 func newClientState() *clientState {
@@ -37,7 +37,7 @@ func (c *clientState) hasSeen(sender uint16, msgID uint64) bool {
 	return seen
 }
 
-// apply actualiza la memoria con una entrada del WAL (en vivo y durante la recuperación).
+// apply actualiza la memoria con una entrada del WAL
 func (c *clientState) apply(entry persistence.Entry) {
 	state := c.sender(entry.Sender)
 	switch entry.Type {
@@ -52,8 +52,6 @@ func (c *clientState) apply(entry persistence.Entry) {
 	}
 }
 
-// ready indica si llegó el EOF de cada emisor esperado y se procesaron exactamente
-// los mensajes de datos que cada uno anunció.
 func (c *clientState) ready(expected []uint16) bool {
 	if len(expected) == 0 {
 		return false

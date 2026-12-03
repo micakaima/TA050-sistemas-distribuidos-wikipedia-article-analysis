@@ -6,13 +6,10 @@ import (
 	protocol "TA050-sistemas-distribuidos-wikipedia-article-analysis/src/common/message_protocol/utils"
 )
 
-// EntryType distingue las entradas de un registro del WAL de un cliente.
 type EntryType byte
 
 const (
-	// DataEntry registra un mensaje de datos ya aplicado.
 	DataEntry EntryType = iota + 1
-	// EOFEntry registra el EOF de un emisor.
 	EOFEntry
 )
 
@@ -22,17 +19,14 @@ type Entry struct {
 	Type   EntryType
 	Sender uint16
 
-	// DataEntry
 	MsgID uint64
 	Code  byte
 	Delta []byte
 	Sent  []string // una routing key por cada mensaje de salida enviado
 
-	// EOFEntry
 	Count uint64 // mensajes de datos que el emisor envió a este nodo
 }
 
-// AppendEntry codifica e al final de buf.
 func AppendEntry(buf []byte, e Entry) []byte {
 	buf = append(buf, byte(e.Type))
 	buf = append(buf, protocol.SerializeUint32(uint32(e.Sender))...)
@@ -52,7 +46,6 @@ func AppendEntry(buf []byte, e Entry) []byte {
 	return buf
 }
 
-// DecodeEntries decodifica el payload de un registro. Los Delta apuntan dentro de payload.
 func DecodeEntries(payload []byte) ([]Entry, error) {
 	var entries []Entry
 	offset := 0

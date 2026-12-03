@@ -21,7 +21,6 @@ const recordHeaderSize = 8
 
 var castagnoli = crc32.MakeTable(crc32.Castagnoli)
 
-// EncodeRecord antepone a payload su largo y su checksum.
 func EncodeRecord(payload []byte) []byte {
 	record := make([]byte, recordHeaderSize+len(payload))
 	binary.BigEndian.PutUint32(record, uint32(len(payload)))
@@ -30,9 +29,6 @@ func EncodeRecord(payload []byte) []byte {
 	return record
 }
 
-// ScanFile recorre los registros válidos de path y devuelve el offset hasta el que son
-// válidos. Se detiene (sin error) ante el primer registro incompleto o corrupto.
-// Un archivo inexistente no es un error. Solo mantiene en memoria un registro a la vez.
 func ScanFile(path string, fn func(payload []byte) error) (int64, error) {
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -80,15 +76,11 @@ func ScanFile(path string, fn func(payload []byte) error) (int64, error) {
 	}
 }
 
-// WAL es un log append-only abierto para escritura.
 type WAL struct {
 	file  *os.File
 	fsync bool
 }
 
-// OpenWAL recupera el log de path entregando a fn cada registro válido, trunca la cola
-// incompleta o corrupta (p. ej. una escritura cortada por SIGKILL) y lo abre para agregar.
-// fn puede ser nil.
 func OpenWAL(path string, fsync bool, fn func(payload []byte) error) (*WAL, error) {
 	if fn == nil {
 		fn = func([]byte) error { return nil }
@@ -101,7 +93,7 @@ func OpenWAL(path string, fsync bool, fn func(payload []byte) error) (*WAL, erro
 	_, statErr := os.Stat(path)
 	created := errors.Is(statErr, fs.ErrNotExist)
 
-	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +118,6 @@ func OpenWAL(path string, fsync bool, fn func(payload []byte) error) (*WAL, erro
 	return &WAL{file: file, fsync: fsync}, nil
 }
 
-// Append agrega un registro con una única llamada a write.
 func (w *WAL) Append(payload []byte) error {
 	if _, err := w.file.Write(EncodeRecord(payload)); err != nil {
 		return err
@@ -141,10 +132,9 @@ func (w *WAL) Close() error {
 	return w.file.Close()
 }
 
-// WriteAtomic reemplaza el contenido de path mediante un archivo temporal y rename.
 func WriteAtomic(path string, data []byte, fsync bool) error {
 	tmp := path + ".tmp"
-	file, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0644)
+	file, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
 	}

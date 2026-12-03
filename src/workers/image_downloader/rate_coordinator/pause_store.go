@@ -11,9 +11,7 @@ import (
 const pauseFileName = "rate_limit_pause"
 
 // Persiste en disco el instante (Unix ms) hasta el cual la API de Wikipedia no debe ser
-// consultada. El archivo tiene un unico registro con largo y CRC (el mismo formato que el WAL),
-// y se reemplaza de forma atomica: un corte abrupto deja el valor anterior o el nuevo, y un
-// archivo corrupto o inexistente se lee como "sin pausa".
+// consultada.
 type PauseStore struct {
 	path  string
 	fsync bool
@@ -23,7 +21,6 @@ func NewPauseStore(stateDir string, fsync bool) *PauseStore {
 	return &PauseStore{path: filepath.Join(stateDir, pauseFileName), fsync: fsync}
 }
 
-// Devuelve la pausa guardada, o 0 si no hay ninguna o el archivo esta corrupto.
 func (s *PauseStore) Load() int64 {
 	var untilMs int64
 	_, err := persistence.ScanFile(s.path, func(payload []byte) error {
