@@ -70,6 +70,7 @@ func New(config SharedWordsAggregatorConfig) (*SharedWordsAggregatorWorker, erro
 		outputExchange:     outputExchange,
 		q3AggregatorPrefix: config.Q3AggregatorPrefix,
 		q3AggregatorAmount: config.Q3AggregatorAmount,
+		resultBatchSize:    config.ResultBatchSize,
 		heartbeatResponder: heartbeatResponder,
 	}
 	worker.node, err = pipeline.New(pipeline.Config{

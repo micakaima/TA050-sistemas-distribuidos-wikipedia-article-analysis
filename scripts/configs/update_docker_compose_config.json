@@ -55,7 +55,7 @@
         "leader_dead_timeout_ms": 2500,
         "initial_wait_time_sec": 10,
         "monitor_service_nodes": true,
-        "show_heartbeat_logs": true
+        "show_heartbeat_logs": false
     },
     "rate_limit": {
         "rl_election_port": 9002,
