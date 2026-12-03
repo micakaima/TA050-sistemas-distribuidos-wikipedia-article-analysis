@@ -106,6 +106,8 @@ func (g *fakeGate) WaitAllowed(ctx context.Context) error {
 
 func (g *fakeGate) Paused() bool { return false }
 
+func (g *fakeGate) CoolingDown() bool { return false }
+
 func (g *fakeGate) ReportRateLimited(_ context.Context, retryAfter time.Duration) error {
 	g.reports.Add(1)
 	g.lastRetry.Store(int64(retryAfter))
@@ -208,25 +210,25 @@ func TestDownloadBatch_InterruptedDoesNotUseFallback(t *testing.T) {
 	}
 }
 
-func TestDownloadBatch_LocalGatePausesAfter429(t *testing.T) {
+func TestDownloadBatch_429FailsFastAndResumesAfterRetryAfter(t *testing.T) {
 	var requests atomic.Int32
-	var secondRequestAt atomic.Int64
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if requests.Add(1) == 1 {
 			w.Header().Set("Retry-After", "1")
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
-		secondRequestAt.Store(time.Now().UnixNano())
 		_, _ = w.Write([]byte("ok"))
 	}))
 	defer ts.Close()
 
-	started := time.Now()
-	assertDownloadedImage(t, newTestDownloader(t, t.TempDir()), ts.URL, []byte("ok"))
-	if waited := time.Unix(0, secondRequestAt.Load()).Sub(started); waited < 900*time.Millisecond {
-		t.Fatalf("sin coordinacion el nodo igual debe respetar el Retry-After (espero %v)", waited)
+	downloader := newTestDownloader(t, t.TempDir())
+	assertRateLimitedWithin(t, downloader, ts.URL, 500*time.Millisecond)
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("durante el enfriamiento no se debe volver a llamar a la API, hubo %d requests", got)
 	}
+	time.Sleep(1100 * time.Millisecond)
+	assertDownloadedImage(t, downloader, ts.URL, []byte("ok"))
 }
 
 func assertRateLimitedWithin(t *testing.T, downloader *Downloader, imageURL string, maxElapsed time.Duration) {
@@ -245,7 +247,7 @@ func assertRateLimitedWithin(t *testing.T, downloader *Downloader, imageURL stri
 	}
 }
 
-func TestDownloadBatch_429WithLongRetryAfterGivesUpAfterMaxWait(t *testing.T) {
+func TestDownloadBatch_429WithLongRetryAfterFailsFast(t *testing.T) {
 	var requests atomic.Int32
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
@@ -254,7 +256,7 @@ func TestDownloadBatch_429WithLongRetryAfterGivesUpAfterMaxWait(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	assertRateLimitedWithin(t, newTestDownloader(t, t.TempDir()), ts.URL, 2500*time.Millisecond)
+	assertRateLimitedWithin(t, newTestDownloader(t, t.TempDir()), ts.URL, 500*time.Millisecond)
 	if got := requests.Load(); got != 1 {
 		t.Fatalf("durante la pausa no se debe volver a llamar a la API, hubo %d requests", got)
 	}
@@ -269,9 +271,11 @@ func (pausedGate) WaitAllowed(ctx context.Context) error {
 
 func (pausedGate) Paused() bool { return true }
 
+func (pausedGate) CoolingDown() bool { return true }
+
 func (pausedGate) ReportRateLimited(context.Context, time.Duration) error { return nil }
 
-func TestDownloadBatch_PausedGateGivesUpAfterMaxWait(t *testing.T) {
+func TestDownloadBatch_CoolingDownFailsFast(t *testing.T) {
 	var requests atomic.Int32
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
@@ -279,8 +283,37 @@ func TestDownloadBatch_PausedGateGivesUpAfterMaxWait(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	assertRateLimitedWithin(t, newGatedDownloader(t, t.TempDir(), pausedGate{}), ts.URL, 2500*time.Millisecond)
+	assertRateLimitedWithin(t, newGatedDownloader(t, t.TempDir(), pausedGate{}), ts.URL, 500*time.Millisecond)
 	if got := requests.Load(); got != 0 {
 		t.Fatalf("con la pausa activa no se debe llamar a la API, hubo %d requests", got)
 	}
+}
+
+type unconfirmedGate struct {
+	allowedAt time.Time
+}
+
+func (g unconfirmedGate) WaitAllowed(ctx context.Context) error {
+	select {
+	case <-time.After(time.Until(g.allowedAt)):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (g unconfirmedGate) Paused() bool { return time.Now().Before(g.allowedAt) }
+
+func (unconfirmedGate) CoolingDown() bool { return false }
+
+func (unconfirmedGate) ReportRateLimited(context.Context, time.Duration) error { return nil }
+
+func TestDownloadBatch_WaitsForLeaderConfirmationWithinMaxWait(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer ts.Close()
+
+	gate := unconfirmedGate{allowedAt: time.Now().Add(500 * time.Millisecond)}
+	assertDownloadedImage(t, newGatedDownloader(t, t.TempDir(), gate), ts.URL, []byte("ok"))
 }

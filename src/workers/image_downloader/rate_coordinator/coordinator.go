@@ -244,6 +244,14 @@ func (rc *RateCoordinator) Paused() bool {
 	return !confirmed || nowMs() < until
 }
 
+func (rc *RateCoordinator) CoolingDown() bool {
+	rc.mu.Lock()
+	confirmed := rc.confirmed
+	until := rc.pauseUntil
+	rc.mu.Unlock()
+	return confirmed && nowMs() < until
+}
+
 // ReportRateLimited no arma una espera propia: tras volver, WaitAllowed aplica la pausa del líder.
 func (rc *RateCoordinator) ReportRateLimited(ctx context.Context, retryAfter time.Duration) error {
 	retryAfter = min(retryAfter, rc.cfg.MaxPause)

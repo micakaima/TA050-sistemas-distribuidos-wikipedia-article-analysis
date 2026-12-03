@@ -21,6 +21,7 @@ type RateGate interface {
 	WaitAllowed(ctx context.Context) error
 	ReportRateLimited(ctx context.Context, retryAfter time.Duration) error
 	Paused() bool
+	CoolingDown() bool
 }
 
 type DownloaderConfig struct {
@@ -140,6 +141,10 @@ func (d *Downloader) fromStorageIfPaused(targetUrl string, articleID int) ([]byt
 }
 
 func (d *Downloader) waitGate(ctx context.Context, deadline time.Time, articleID int) error {
+	if d.gate.CoolingDown() {
+		slog.Warn("RL cooling down, skipping API request", "article_id", articleID)
+		return ErrRateLimited
+	}
 	waitCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	err := d.gate.WaitAllowed(waitCtx)
@@ -321,6 +326,10 @@ func (g *localGate) Paused() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return time.Now().Before(g.until)
+}
+
+func (g *localGate) CoolingDown() bool {
+	return g.Paused()
 }
 
 func (g *localGate) ReportRateLimited(_ context.Context, retryAfter time.Duration) error {
