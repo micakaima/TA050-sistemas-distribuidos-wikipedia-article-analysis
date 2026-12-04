@@ -23,15 +23,14 @@ import (
 )
 
 const (
-	PUNCTUATION_SYMBOLS                    = "-.,():;!?[]{}'\""
-	SPLITTER_YEAR                          = 2020
-	QUERY1_OUTPUT_FILENAME                 = "query_1_result.txt"
-	QUERY2_OUTPUT_FILENAME                 = "query_2_result.txt"
-	QUERY3_OUTPUT_FILENAME                 = "query_3_result.txt"
-	QUERY4_OUTPUT_FILENAME                 = "query_4_result.txt"
-	QUERY5_OUTPUT_FILENAME                 = "query_5_result.txt"
-	DEFAULT_MAX_CONCURRENT_IMAGE_DOWNLOADS = 3
-	CONFIG_PATH                            = "./scripts/configs/solve_sequencially_config.json"
+	PUNCTUATION_SYMBOLS    = "-.,():;!?[]{}'\""
+	SPLITTER_YEAR          = 2020
+	QUERY1_OUTPUT_FILENAME = "query_1_result.txt"
+	QUERY2_OUTPUT_FILENAME = "query_2_result.txt"
+	QUERY3_OUTPUT_FILENAME = "query_3_result.txt"
+	QUERY4_OUTPUT_FILENAME = "query_4_result.txt"
+	QUERY5_OUTPUT_FILENAME = "query_5_result.txt"
+	CONFIG_PATH            = "./scripts/configs/solve_sequencially_config.json"
 )
 
 type Config struct {
@@ -59,29 +58,29 @@ func loadConfig(path string) (Config, error) {
 	return cfg, nil
 }
 
-func parseArguments() (string, string, int, int, error) {
+func parseArguments() (string, string, int, error) {
 	args := os.Args[1:]
 	if len(args) == 0 {
 		cfg, err := loadConfig(CONFIG_PATH)
 		if err != nil {
-			return "", "", 0, 0, err
+			return "", "", 0, err
 		}
-		return cfg.InputDir, cfg.OutputDir, cfg.NumRows, cfg.MaxConcurrentImageDownloads, nil
+		return cfg.InputDir, cfg.OutputDir, cfg.NumRows, nil
 	}
 	if len(args) != 3 {
-		return "", "", 0, 0, fmt.Errorf("[ERROR] Not enough arguments: arg1=INPUT_DIR, arg2=OUTPUT_DIR, arg3=NUM_ROWS")
+		return "", "", 0, fmt.Errorf("[ERROR] Not enough arguments: arg1=INPUT_DIR, arg2=OUTPUT_DIR, arg3=NUM_ROWS")
 	}
 	inputDir := args[0]
 	outputDir := args[1]
 	numRows, err := strconv.Atoi(args[2])
 	if err != nil {
-		return "", "", 0, 0, fmt.Errorf("[ERROR] NUM_ROWS must be a valid number")
+		return "", "", 0, fmt.Errorf("[ERROR] NUM_ROWS must be a valid number")
 	}
-	return inputDir, outputDir, numRows, DEFAULT_MAX_CONCURRENT_IMAGE_DOWNLOADS, nil
+	return inputDir, outputDir, numRows, nil
 }
 
 func main() {
-	inputDir, outputDir, numRows, maxConcurrentImageDownloads, err := parseArguments()
+	inputDir, outputDir, numRows, err := parseArguments()
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -92,11 +91,11 @@ func main() {
 		return
 	}
 
-	solveQ1ToQ2(records, outputDir, maxConcurrentImageDownloads)
+	solveQ1ToQ2(records, outputDir)
 	solveQ3ToQ5(records, numRows, outputDir)
 }
 
-func solveQ1ToQ2(records []record.Record, outputDir string, maxConcurrentImageDownloads int) {
+func solveQ1ToQ2(records []record.Record, outputDir string) {
 	english2020Articles := obtainEnglish2020Articles(records)
 	outputPathQ1 := filepath.Join(outputDir, QUERY1_OUTPUT_FILENAME)
 	saveQ1Result(outputPathQ1, english2020Articles)

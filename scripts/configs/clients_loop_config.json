@@ -1,9 +1,0 @@
-{
-    "compose_file": "docker-compose.yaml",
-    "duration_sec": 60,
-    "clients": [],
-    "reference_dir": "data/expected_results",
-    "runs_dir": "data/output/loop_runs",
-    "drain_timeout_sec": 300,
-    "poll_interval_sec": 1
-}
