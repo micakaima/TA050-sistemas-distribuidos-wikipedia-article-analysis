@@ -79,11 +79,12 @@ func New(config PartialTopAggregatorConfig) (*PartialTopAggregatorWorker, error)
 		Senders: func(uint64) []uint16 {
 			return utils.NodeKeys(utils.VocabularyExtractorStage, config.VocabularyExtractorAmount)
 		},
-		Accepts:    []messages.InnerMsgCode{messages.PartialTopCandidateCode},
-		Process:    worker.validate,
-		Retain:     true,
-		Finish:     worker.finish,
-		EOFTargets: worker.eofTargets,
+		Accepts:     []messages.InnerMsgCode{messages.PartialTopCandidateCode},
+		Process:     worker.validate,
+		NewState:    newCountsState,
+		LoadState:   loadCountsState,
+		FinishState: worker.finish,
+		EOFTargets:  worker.eofTargets,
 	})
 	if err != nil {
 		return nil, err
@@ -145,12 +146,9 @@ func (w *PartialTopAggregatorWorker) validate(msg middleware.Message) ([]pipelin
 	return nil, err
 }
 
-func (w *PartialTopAggregatorWorker) finish(clientID uint64, data pipeline.Replay) ([]pipeline.Output, error) {
+func (w *PartialTopAggregatorWorker) finish(clientID uint64, state pipeline.State) ([]pipeline.Output, error) {
 	slog.Info("Building Q4 partial result", "client", clientID)
-	topWords, err := buildTopWords(data)
-	if err != nil {
-		return nil, err
-	}
+	topWords := buildTopWords(state.(*countsState).counts)
 	wordsBatch := qresults.NewEmptyWordFrequencyBatch(len(topWords))
 	for _, word := range topWords {
 		wordsBatch.Add(word)
@@ -166,22 +164,7 @@ func (w *PartialTopAggregatorWorker) finish(clientID uint64, data pipeline.Repla
 }
 
 // buildTopWords devuelve las top 20 palabras (count desc, word asc) de la partición del cliente.
-func buildTopWords(data pipeline.Replay) ([]*qresults.WordFrequency, error) {
-	counts := map[string]uint32{}
-	err := data(func(_ messages.InnerMsgCode, body []byte) error {
-		candidates, err := messages.PartialTopCandidateBatchFromBytes(body)
-		if err != nil {
-			return err
-		}
-		for _, candidate := range candidates.Items {
-			counts[candidate.Word]++
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-
+func buildTopWords(counts map[string]uint32) []*qresults.WordFrequency {
 	words := make([]*qresults.WordFrequency, 0, len(counts))
 	for word, count := range counts {
 		words = append(words, &qresults.WordFrequency{Word: word, Count: count})
@@ -195,7 +178,7 @@ func buildTopWords(data pipeline.Replay) ([]*qresults.WordFrequency, error) {
 	if len(words) > topWordsAmount {
 		words = words[:topWordsAmount]
 	}
-	return words, nil
+	return words
 }
 
 func (w *PartialTopAggregatorWorker) q4Target(clientID uint64) pipeline.Target {

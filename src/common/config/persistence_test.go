@@ -41,3 +41,14 @@ func TestLoadPersistenceParsesPythonBooleans(t *testing.T) {
 		t.Errorf("expected fsync disabled, got %+v (err %v)", cfg, err)
 	}
 }
+
+func TestLoadPersistenceSnapshotThreshold(t *testing.T) {
+	cfg, err := LoadPersistence()
+	if err != nil || cfg.SnapshotMinBytes != 4<<20 {
+		t.Errorf("unexpected default snapshot threshold: %d (err %v)", cfg.SnapshotMinBytes, err)
+	}
+	t.Setenv("SNAPSHOT_MIN_BYTES", "0")
+	if _, err := LoadPersistence(); err == nil {
+		t.Error("expected an error for SNAPSHOT_MIN_BYTES=0")
+	}
+}

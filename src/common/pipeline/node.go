@@ -1,6 +1,7 @@
 // Package pipeline implementa el comportamiento tolerante a fallas común a los workers:
 // deduplicación por msg_id, barrera de EOF con conteo, persistencia con group commit,
-// IDs de salida determinísticos, recuperación y limpieza al cerrar cada cliente.
+// compactación del WAL en snapshots, IDs de salida determinísticos, recuperación y
+// limpieza al cerrar cada cliente.
 package pipeline
 
 import (
@@ -56,8 +57,13 @@ type Config struct {
 	// Retain persiste el cuerpo de cada dato para que Finish pueda recorrerlo.
 	Retain bool
 	// Finish arma las salidas de cierre de un cliente (opcional). Debe ser determinístico.
-	Finish     func(clientID uint64, data Replay) ([]Output, error)
-	EOFTargets func(clientID uint64) []Target
+	Finish      func(clientID uint64, data Replay) ([]Output, error)
+	EOFTargets  func(clientID uint64) []Target
+	FinishState func(clientID uint64, state State) ([]Output, error)
+	// NewState crea el estado vacío de un cliente en los nodos con estado (nil en los demás).
+	NewState func(clientID uint64) State
+	// LoadState reconstruye el estado desde un snapshot. Si es nil, el nodo no compacta.
+	LoadState func(clientID uint64, snapshot []byte) (State, error)
 	// OnFatal se invoca ante una falla irrecuperable. Por defecto termina el proceso para
 	// que el health checker reinicie el nodo y este recupere su estado desde disco.
 	OnFatal func(error)
@@ -96,6 +102,12 @@ func (n *Node) assertLocked() {
 }
 
 func New(config Config) (*Node, error) {
+	if config.LoadState != nil && config.NewState == nil {
+		return nil, fmt.Errorf("LoadState requires NewState")
+	}
+	if config.Retain && config.NewState != nil {
+		return nil, fmt.Errorf("Retain and NewState are mutually exclusive")
+	}
 	if config.OnFatal == nil {
 		config.OnFatal = func(err error) {
 			slog.Error("Fatal state error, terminating to recover from disk", "err", err)
@@ -151,14 +163,34 @@ func (n *Node) recover() error {
 			}
 			continue
 		}
-		state := newClientState()
-		if err := n.store.Recover(clientID, state.apply); err != nil {
+		state := n.newClientState(clientID)
+		onSnapshot := func(snapshot []byte) error {
+			var err error
+			state, err = decodeClientState(snapshot, n.loadState(clientID))
+			return err
+		}
+		onEntry := func(entry persistence.Entry) error { return state.replay(entry) }
+		if err := n.store.Recover(clientID, onSnapshot, onEntry); err != nil {
 			return fmt.Errorf("recovering client %d: %w", clientID, err)
 		}
 		n.clients[clientID] = state
-		slog.Info("Recovered client state", "client", clientID)
+		slog.Info("Recovered client state", "client", clientID, "snapshot_bytes", state.snapshotSize, "wal_bytes", n.store.WALSize(clientID))
 	}
 	return nil
+}
+
+func (n *Node) newClientState(clientID uint64) *clientState {
+	if n.config.NewState == nil {
+		return newClientState(nil)
+	}
+	return newClientState(n.config.NewState(clientID))
+}
+
+func (n *Node) loadState(clientID uint64) func([]byte) (State, error) {
+	if n.config.LoadState == nil {
+		return nil
+	}
+	return func(snapshot []byte) (State, error) { return n.config.LoadState(clientID, snapshot) }
 }
 
 func (n *Node) Start() {
@@ -169,7 +201,7 @@ func (n *Node) Start() {
 	})
 	n.stopFlush = make(chan struct{})
 	n.flushDone.Add(1)
-	go n.flushPeriodically(n.config.Persistence.CommitInterval, n.stopFlush)
+	go n.flushPeriodically(n.config.Persistence.CommitInterval, tombstonesPruneInterval(n.config.Persistence.TombstoneTTL), n.stopFlush)
 
 	if n.control != nil {
 		utils.SpawnWithWG(&n.controlDone, func() {
@@ -180,17 +212,37 @@ func (n *Node) Start() {
 	}
 }
 
-func (n *Node) flushPeriodically(interval time.Duration, stop <-chan struct{}) {
+func tombstonesPruneInterval(ttl time.Duration) time.Duration {
+	return max(ttl/2, time.Second)
+}
+
+func (n *Node) flushPeriodically(interval, pruneInterval time.Duration, stop <-chan struct{}) {
 	defer n.flushDone.Done()
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	pruneTicker := time.NewTicker(pruneInterval)
+	defer pruneTicker.Stop()
 	for {
 		select {
 		case <-ticker.C:
 			utils.WithLock(&n.mu, n.committer.Flush)
+		case <-pruneTicker.C:
+			utils.WithLock(&n.mu, n.pruneTombstonesLocked)
 		case <-stop:
 			return
 		}
+	}
+}
+
+func (n *Node) pruneTombstonesLocked() {
+	n.assertLocked()
+	before := n.tombs.Len()
+	if err := n.tombs.Prune(); err != nil {
+		n.config.OnFatal(fmt.Errorf("pruning tombstones: %w", err))
+		return
+	}
+	if pruned := before - n.tombs.Len(); pruned > 0 {
+		slog.Info("Expired tombstones pruned", "pruned", pruned, "alive", n.tombs.Len())
 	}
 }
 
@@ -243,7 +295,7 @@ func (n *Node) stateLocked(clientID uint64) *clientState {
 	n.assertLocked()
 	state, ok := n.clients[clientID]
 	if !ok {
-		state = newClientState()
+		state = n.newClientState(clientID)
 		n.clients[clientID] = state
 	}
 	return state
@@ -279,9 +331,6 @@ func (n *Node) handleData(msg middleware.Message, ack, nack func()) {
 	}
 
 	entry := persistence.Entry{Type: persistence.DataEntry, Sender: msg.Sender, MsgID: msg.MsgID, Code: byte(msg.MsgCode)}
-	if n.config.Retain {
-		entry.Delta = msg.Body
-	}
 	perKey := map[string]uint64{}
 	for _, out := range outputs {
 		id := utils.DeriveMsgID(uint64(msg.Sender), msg.MsgID, utils.HashString(out.Key), perKey[out.Key])
@@ -299,10 +348,55 @@ func (n *Node) handleData(msg middleware.Message, ack, nack func()) {
 	if n.discardLocked(msg, ack) {
 		return
 	}
-	n.stateLocked(msg.ClientID).apply(entry)
+	state := n.stateLocked(msg.ClientID)
+	if state.acc != nil {
+		if err := state.acc.Apply(msg.MsgCode, msg.Body); err != nil {
+			slog.Error("While applying message to state", "client", msg.ClientID, "err", err)
+			nack()
+			return
+		}
+	}
+	if state.acc != nil || n.config.Retain {
+		entry.Delta = msg.Body
+	}
+	state.apply(entry)
 	n.committer.Stage(msg.ClientID, &entry, ack)
 	n.trace("MP", msg.ClientID, msg.Sender, msg.MsgID)
 	n.finishIfReadyLocked(msg.ClientID)
+	n.compactIfNeededLocked(msg.ClientID)
+}
+
+func (n *Node) compacts() bool {
+	return !n.config.Retain && (n.config.NewState == nil || n.config.LoadState != nil)
+}
+
+func (n *Node) compactIfNeededLocked(clientID uint64) {
+	n.assertLocked()
+	state, ok := n.clients[clientID]
+	if !ok || !n.compacts() || state.snapshotRejected {
+		return
+	}
+	walSize := n.store.WALSize(clientID)
+	if walSize == 0 || walSize < max(n.config.Persistence.SnapshotMinBytes, state.snapshotSize) {
+		return
+	}
+	n.committer.Flush()
+	snapshot, err := state.encode()
+	if err != nil {
+		n.config.OnFatal(fmt.Errorf("encoding snapshot of client %d: %w", clientID, err))
+		return
+	}
+	if _, err := decodeClientState(snapshot, n.loadState(clientID)); err != nil {
+		state.snapshotRejected = true
+		slog.Error("Snapshot cannot be decoded, keeping the WAL", "client", clientID, "snapshot_bytes", len(snapshot), "err", err)
+		return
+	}
+	if err := n.store.Checkpoint(clientID, snapshot); err != nil {
+		n.config.OnFatal(fmt.Errorf("writing snapshot of client %d: %w", clientID, err))
+		return
+	}
+	state.snapshotSize = int64(len(snapshot))
+	slog.Info("State compacted into snapshot", "client", clientID, "wal_bytes", walSize, "snapshot_bytes", len(snapshot))
 }
 
 func (n *Node) handleEOF(msg middleware.Message, ack, nack func()) {
@@ -377,11 +471,15 @@ func (n *Node) finishIfReadyLocked(clientID uint64) {
 func (n *Node) finishLocked(clientID uint64, state *clientState) error {
 	n.assertLocked()
 	var outputs []Output
-	if n.config.Finish != nil {
-		var err error
-		if outputs, err = n.config.Finish(clientID, n.replayLocked(clientID)); err != nil {
-			return err
-		}
+	var err error
+	switch {
+	case n.config.Finish != nil:
+		outputs, err = n.config.Finish(clientID, n.replayLocked(clientID))
+	case n.config.FinishState != nil:
+		outputs, err = n.config.FinishState(clientID, state.acc)
+	}
+	if err != nil {
+		return err
 	}
 
 	self := uint64(n.config.Self)

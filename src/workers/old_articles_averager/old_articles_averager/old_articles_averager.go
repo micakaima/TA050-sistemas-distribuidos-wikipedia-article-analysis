@@ -75,8 +75,9 @@ func New(config OldArticlesAveragerConfig) (*OldArticlesAveragerWorker, error) {
 		Senders:     func(uint64) []uint16 { return utils.NodeKeys(utils.YearSplitterStage, config.YearSplitterAmount) },
 		Accepts:     []messages.InnerMsgCode{messages.OldArticleCountCode},
 		Process:     worker.validate,
-		Retain:      true,
-		Finish:      worker.finish,
+		NewState:    newAverageState,
+		LoadState:   loadAverageState,
+		FinishState: worker.finish,
 		EOFTargets:  worker.eofTargets,
 	})
 	if err != nil {
@@ -140,11 +141,8 @@ func (w *OldArticlesAveragerWorker) validate(msg middleware.Message) ([]pipeline
 }
 
 // finish envía el promedio del cliente a todas las réplicas de above_average_filter.
-func (w *OldArticlesAveragerWorker) finish(clientID uint64, data pipeline.Replay) ([]pipeline.Output, error) {
-	average, err := calculateAverage(data)
-	if err != nil {
-		return nil, err
-	}
+func (w *OldArticlesAveragerWorker) finish(clientID uint64, state pipeline.State) ([]pipeline.Output, error) {
+	average := state.(*averageState).average()
 	slog.Info("Sending old articles average", "client", clientID, "average", average)
 
 	var outputs []pipeline.Output
@@ -156,25 +154,6 @@ func (w *OldArticlesAveragerWorker) finish(clientID uint64, data pipeline.Replay
 		outputs = append(outputs, out)
 	}
 	return outputs, nil
-}
-
-func calculateAverage(data pipeline.Replay) (float64, error) {
-	var totalWords, totalCount uint64
-	err := data(func(_ messages.InnerMsgCode, body []byte) error {
-		wordCounts, err := messages.OldArticleWordCountBatchFromBytes(body)
-		if err != nil {
-			return err
-		}
-		for _, wc := range wordCounts.Items {
-			totalWords += uint64(wc.WordCount)
-			totalCount++
-		}
-		return nil
-	})
-	if err != nil || totalCount == 0 {
-		return 0, err
-	}
-	return float64(totalWords) / float64(totalCount), nil
 }
 
 func (w *OldArticlesAveragerWorker) eofTargets(uint64) []pipeline.Target {

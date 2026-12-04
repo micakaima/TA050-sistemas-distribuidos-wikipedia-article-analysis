@@ -80,11 +80,12 @@ func New(config SharedWordsAggregatorConfig) (*SharedWordsAggregatorWorker, erro
 		Senders: func(uint64) []uint16 {
 			return utils.NodeKeys(utils.VocabularyExtractorStage, config.VocabularyExtractorAmount)
 		},
-		Accepts:    []messages.InnerMsgCode{messages.SharedWordCandidateCode},
-		Process:    worker.validate,
-		Retain:     true,
-		Finish:     worker.finish,
-		EOFTargets: worker.eofTargets,
+		Accepts:     []messages.InnerMsgCode{messages.SharedWordCandidateCode},
+		Process:     worker.validate,
+		NewState:    newLanguagesState,
+		LoadState:   loadLanguagesState,
+		FinishState: worker.finish,
+		EOFTargets:  worker.eofTargets,
 	})
 	if err != nil {
 		return nil, err
@@ -148,12 +149,9 @@ func (w *SharedWordsAggregatorWorker) validate(msg middleware.Message) ([]pipeli
 
 // finish emite las palabras vistas en inglés y en francés, ordenadas para que los
 // mensajes sean idénticos si el cierre se repite tras una caída.
-func (w *SharedWordsAggregatorWorker) finish(clientID uint64, data pipeline.Replay) ([]pipeline.Output, error) {
+func (w *SharedWordsAggregatorWorker) finish(clientID uint64, state pipeline.State) ([]pipeline.Output, error) {
 	slog.Info("Building Q3 partial result", "client", clientID)
-	words, err := sharedWords(data)
-	if err != nil {
-		return nil, err
-	}
+	words := state.(*languagesState).sharedWords()
 
 	chunks := slices.Collect(slices.Chunk(words, w.resultBatchSize))
 	if len(chunks) == 0 {
@@ -174,39 +172,6 @@ func (w *SharedWordsAggregatorWorker) finish(clientID uint64, data pipeline.Repl
 		outputs = append(outputs, out)
 	}
 	return outputs, nil
-}
-
-// sharedWords devuelve, ordenadas, las palabras presentes en ambos idiomas (en y fr).
-func sharedWords(data pipeline.Replay) ([]string, error) {
-	const inEnglish, inFrench = 1, 2
-	languages := map[string]uint8{}
-	err := data(func(_ messages.InnerMsgCode, body []byte) error {
-		candidates, err := messages.SharedWordCandidateBatchFromBytes(body)
-		if err != nil {
-			return err
-		}
-		for _, candidate := range candidates.Items {
-			switch candidate.InLanguage {
-			case "en":
-				languages[candidate.Word] |= inEnglish
-			case "fr":
-				languages[candidate.Word] |= inFrench
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	var words []string
-	for word, seen := range languages {
-		if seen == inEnglish|inFrench {
-			words = append(words, word)
-		}
-	}
-	slices.Sort(words)
-	return words, nil
 }
 
 func (w *SharedWordsAggregatorWorker) q3Target(clientID uint64) pipeline.Target {

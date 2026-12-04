@@ -14,6 +14,7 @@ const (
 	defaultCommitIntervalMs  = 100
 	defaultStateDir          = "/app/state"
 	defaultTombstoneTTLSec   = 600
+	defaultSnapshotMinBytes  = 4 << 20
 	defaultDuplicateSendProb = 0.0
 )
 
@@ -25,6 +26,7 @@ type Persistence struct {
 	Fsync             bool
 	StateDir          string
 	TombstoneTTL      time.Duration
+	SnapshotMinBytes  int64
 	DuplicateSendProb float64
 	TraceMessages     bool
 }
@@ -43,6 +45,10 @@ func LoadPersistence() (Persistence, error) {
 		return Persistence{}, err
 	}
 	ttlSec, err := intEnv("TOMBSTONE_TTL_SEC", defaultTombstoneTTLSec)
+	if err != nil {
+		return Persistence{}, err
+	}
+	snapshotMinBytes, err := intEnv("SNAPSHOT_MIN_BYTES", defaultSnapshotMinBytes)
 	if err != nil {
 		return Persistence{}, err
 	}
@@ -83,6 +89,9 @@ func LoadPersistence() (Persistence, error) {
 	if intervalMs < 1 {
 		return Persistence{}, fmt.Errorf("COMMIT_INTERVAL_MS must be >= 1, got %d", intervalMs)
 	}
+	if snapshotMinBytes < 1 {
+		return Persistence{}, fmt.Errorf("SNAPSHOT_MIN_BYTES must be >= 1, got %d", snapshotMinBytes)
+	}
 	if duplicateProb < 0 || duplicateProb > 1 {
 		return Persistence{}, fmt.Errorf("DUPLICATE_SEND_PROB must be in [0, 1], got %v", duplicateProb)
 	}
@@ -94,6 +103,7 @@ func LoadPersistence() (Persistence, error) {
 		Fsync:             fsync,
 		StateDir:          stateDir,
 		TombstoneTTL:      time.Duration(ttlSec) * time.Second,
+		SnapshotMinBytes:  int64(snapshotMinBytes),
 		DuplicateSendProb: duplicateProb,
 		TraceMessages:     trace,
 	}, nil

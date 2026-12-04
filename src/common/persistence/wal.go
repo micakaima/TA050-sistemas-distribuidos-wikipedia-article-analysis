@@ -29,6 +29,21 @@ func EncodeRecord(payload []byte) []byte {
 	return record
 }
 
+// DecodeRecord valida que data sea un único registro y devuelve su payload.
+func DecodeRecord(data []byte) ([]byte, error) {
+	if len(data) < recordHeaderSize {
+		return nil, fmt.Errorf("record too short: %d bytes", len(data))
+	}
+	payload := data[recordHeaderSize:]
+	if int(binary.BigEndian.Uint32(data)) != len(payload) {
+		return nil, fmt.Errorf("record length mismatch: header %d, actual %d", binary.BigEndian.Uint32(data), len(payload))
+	}
+	if crc32.Checksum(payload, castagnoli) != binary.BigEndian.Uint32(data[4:]) {
+		return nil, errors.New("record checksum mismatch")
+	}
+	return payload, nil
+}
+
 func ScanFile(path string, fn func(payload []byte) error) (int64, error) {
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -79,6 +94,7 @@ func ScanFile(path string, fn func(payload []byte) error) (int64, error) {
 type WAL struct {
 	file  *os.File
 	fsync bool
+	size  int64
 }
 
 func OpenWAL(path string, fsync bool, fn func(payload []byte) error) (*WAL, error) {
@@ -115,13 +131,30 @@ func OpenWAL(path string, fsync bool, fn func(payload []byte) error) (*WAL, erro
 			return nil, err
 		}
 	}
-	return &WAL{file: file, fsync: fsync}, nil
+	return &WAL{file: file, fsync: fsync, size: validOffset}, nil
 }
 
 func (w *WAL) Append(payload []byte) error {
-	if _, err := w.file.Write(EncodeRecord(payload)); err != nil {
+	record := EncodeRecord(payload)
+	if _, err := w.file.Write(record); err != nil {
 		return err
 	}
+	w.size += int64(len(record))
+	if w.fsync {
+		return w.file.Sync()
+	}
+	return nil
+}
+
+func (w *WAL) Size() int64 {
+	return w.size
+}
+
+func (w *WAL) Reset() error {
+	if err := w.file.Truncate(0); err != nil {
+		return err
+	}
+	w.size = 0
 	if w.fsync {
 		return w.file.Sync()
 	}

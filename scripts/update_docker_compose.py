@@ -53,6 +53,9 @@ def _adjust_node(node, base):
                 _adjust_node(item, base)
 
 
+DEFAULT_SNAPSHOT_MIN_BYTES = 4 * 1024 * 1024
+
+
 def persistence_env(config):
     """Variables de persistencia. Las ajustables aceptan un override desde el entorno del host,
     p. ej. `PREFETCH_COUNT=50 COMMIT_BATCH_SIZE=50 docker compose up`, sin regenerar el compose."""
@@ -65,6 +68,9 @@ def persistence_env(config):
         "trace_messages",
     ]
     env = [f"{key.upper()}=${{{key.upper()}:-{config[key]}}}" for key in tunables]
+    # Umbral de compactación del WAL en snapshot; opcional para no romper configs viejas.
+    snapshot_min_bytes = config.get("snapshot_min_bytes", DEFAULT_SNAPSHOT_MIN_BYTES)
+    env.append(f"SNAPSHOT_MIN_BYTES=${{SNAPSHOT_MIN_BYTES:-{snapshot_min_bytes}}}")
     return env + [
         f"STATE_DIR={config['state_dir']}",
         f"TOMBSTONE_TTL_SEC={config['tombstone_ttl_sec']}",

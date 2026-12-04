@@ -80,6 +80,7 @@
         "state_dir": "/app/state",
         "host_state_dir": "./data/state",
         "tombstone_ttl_sec": 600,
+        "snapshot_min_bytes": 4194304,
         "duplicate_send_prob": 0,
         "trace_messages": false
     },

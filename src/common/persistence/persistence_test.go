@@ -126,7 +126,8 @@ func TestClientStoreRecoverAndDelete(t *testing.T) {
 		t.Fatalf("unexpected clients %v (err %v)", clients, err)
 	}
 	var got []Entry
-	if err := recovered.Recover(99, func(e Entry) { got = append(got, e) }); err != nil {
+	noSnapshot := func([]byte) error { t.Error("unexpected snapshot"); return nil }
+	if err := recovered.Recover(99, noSnapshot, func(e Entry) error { got = append(got, e); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 1 || got[0].Count != 2 {
@@ -192,4 +193,95 @@ func TestTombstonesSurviveRestartAndExpire(t *testing.T) {
 		t.Error("expired tombstone was not pruned")
 	}
 	expired.Close()
+}
+
+func TestCheckpointReplacesWALWithSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	store, _ := NewClientStore(dir, false)
+	entry := AppendEntry(nil, Entry{Type: DataEntry, Sender: 1, MsgID: 1, Delta: []byte("x")})
+	for range 3 {
+		if err := store.Append(5, entry); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if store.WALSize(5) == 0 {
+		t.Fatal("WAL size not tracked")
+	}
+	if err := store.Checkpoint(5, []byte("estado")); err != nil {
+		t.Fatal(err)
+	}
+	if store.WALSize(5) != 0 {
+		t.Fatalf("WAL not reset: %d bytes", store.WALSize(5))
+	}
+	if err := store.Append(5, entry); err != nil {
+		t.Fatal(err)
+	}
+	store.Close()
+
+	recovered, _ := NewClientStore(dir, false)
+	var snapshot string
+	entries := 0
+	err := recovered.Recover(5,
+		func(data []byte) error { snapshot = string(data); return nil },
+		func(Entry) error { entries++; return nil })
+	if err != nil || snapshot != "estado" || entries != 1 {
+		t.Errorf("snapshot=%q entries=%d err=%v", snapshot, entries, err)
+	}
+	recovered.Close()
+}
+
+func TestCorruptSnapshotIsReported(t *testing.T) {
+	dir := t.TempDir()
+	store, _ := NewClientStore(dir, false)
+	if err := store.Checkpoint(5, []byte("estado")); err != nil {
+		t.Fatal(err)
+	}
+	store.Close()
+	path := filepath.Join(dir, "client_5", snapshotFileName)
+	data, _ := os.ReadFile(path)
+	for _, corrupt := range [][]byte{data[:len(data)-1], append(bytes.Clone(data[:len(data)-1]), data[len(data)-1]^0xFF)} {
+		os.WriteFile(path, corrupt, 0o644)
+		recovered, _ := NewClientStore(dir, false)
+		if err := recovered.Recover(5, func([]byte) error { return nil }, nil); err == nil {
+			t.Errorf("corrupt snapshot (%d bytes) accepted", len(corrupt))
+		}
+		recovered.Close()
+	}
+}
+
+func TestTombstonesArePrunedWhileRunning(t *testing.T) {
+	dir := t.TempDir()
+	tombs, err := LoadTombstones(dir, false, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	tombs.now = func() time.Time { return now }
+	tombs.Add(1)
+	tombs.Add(2)
+	if err := tombs.Prune(); err != nil || tombs.Len() != 2 {
+		t.Fatalf("pruned live tombstones: len=%d err=%v", tombs.Len(), err)
+	}
+
+	now = now.Add(90 * time.Minute)
+	tombs.Add(3)
+	if err := tombs.Prune(); err != nil {
+		t.Fatal(err)
+	}
+	if tombs.Has(1) || tombs.Has(2) || !tombs.Has(3) || tombs.Len() != 1 {
+		t.Errorf("unexpected tombstones after prune: len=%d", tombs.Len())
+	}
+	if err := tombs.Add(4); err != nil {
+		t.Fatal(err)
+	}
+	tombs.Close()
+
+	if records := readAll(t, filepath.Join(dir, tombstonesFileName)); len(records) != 2 {
+		t.Errorf("expected only the 2 live tombstones on disk, got %d", len(records))
+	}
+	reloaded, _ := LoadTombstones(dir, false, time.Hour)
+	if reloaded.Has(1) || !reloaded.Has(3) || !reloaded.Has(4) {
+		t.Error("pruned file not recovered correctly")
+	}
+	reloaded.Close()
 }

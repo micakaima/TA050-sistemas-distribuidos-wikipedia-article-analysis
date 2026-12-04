@@ -1,7 +1,9 @@
 package persistence
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -9,11 +11,12 @@ import (
 )
 
 const (
-	clientDirPrefix = "client_"
-	walFileName     = "wal.log"
+	clientDirPrefix  = "client_"
+	walFileName      = "wal.log"
+	snapshotFileName = "snapshot.bin"
 )
 
-// ClientStore guarda un WAL por cliente en <dir>/client_<id>/wal.log.
+// ClientStore guarda por cliente, en <dir>/client_<id>/, un snapshot.bin y un wal.log.
 // No es seguro para uso concurrente.
 type ClientStore struct {
 	dir   string
@@ -36,6 +39,10 @@ func (s *ClientStore) walPath(clientID uint64) string {
 	return filepath.Join(s.clientDir(clientID), walFileName)
 }
 
+func (s *ClientStore) snapshotPath(clientID uint64) string {
+	return filepath.Join(s.clientDir(clientID), snapshotFileName)
+}
+
 func (s *ClientStore) Clients() ([]uint64, error) {
 	dirEntries, err := os.ReadDir(s.dir)
 	if err != nil {
@@ -56,13 +63,48 @@ func (s *ClientStore) Clients() ([]uint64, error) {
 	return clients, nil
 }
 
-func (s *ClientStore) Recover(clientID uint64, fn func(Entry)) error {
+func (s *ClientStore) Recover(clientID uint64, onSnapshot func([]byte) error, onEntry func(Entry) error) error {
 	s.closeWAL(clientID)
-	_, err := s.open(clientID, entryScanner(func(e Entry) error {
-		fn(e)
-		return nil
-	}))
+	if err := readSnapshot(s.snapshotPath(clientID), onSnapshot); err != nil {
+		return err
+	}
+	_, err := s.open(clientID, entryScanner(onEntry))
 	return err
+}
+
+// readSnapshot falla ante un snapshot inválido: descartarlo perdería estado que el WAL ya no tiene.
+func readSnapshot(path string, fn func([]byte) error) error {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	payload, err := DecodeRecord(data)
+	if err != nil {
+		return fmt.Errorf("corrupt snapshot %s: %w", path, err)
+	}
+	return fn(payload)
+}
+
+func (s *ClientStore) Checkpoint(clientID uint64, snapshot []byte) error {
+	wal, err := s.wal(clientID)
+	if err != nil {
+		return err
+	}
+	if err := WriteAtomic(s.snapshotPath(clientID), EncodeRecord(snapshot), s.fsync); err != nil {
+		return err
+	}
+	return wal.Reset()
+}
+
+// WALSize devuelve los bytes del WAL del cliente posteriores a su último snapshot.
+func (s *ClientStore) WALSize(clientID uint64) int64 {
+	if wal, ok := s.wals[clientID]; ok {
+		return wal.Size()
+	}
+	return 0
 }
 
 func (s *ClientStore) Replay(clientID uint64, fn func(Entry) error) error {
@@ -86,14 +128,18 @@ func entryScanner(fn func(Entry) error) func([]byte) error {
 }
 
 func (s *ClientStore) Append(clientID uint64, payload []byte) error {
-	wal, ok := s.wals[clientID]
-	if !ok {
-		var err error
-		if wal, err = s.open(clientID, nil); err != nil {
-			return err
-		}
+	wal, err := s.wal(clientID)
+	if err != nil {
+		return err
 	}
 	return wal.Append(payload)
+}
+
+func (s *ClientStore) wal(clientID uint64) (*WAL, error) {
+	if wal, ok := s.wals[clientID]; ok {
+		return wal, nil
+	}
+	return s.open(clientID, nil)
 }
 
 func (s *ClientStore) open(clientID uint64, fn func([]byte) error) (*WAL, error) {

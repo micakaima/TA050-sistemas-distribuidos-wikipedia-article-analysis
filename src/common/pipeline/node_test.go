@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"bytes"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -26,7 +27,13 @@ type harness struct {
 	nacked int
 }
 
-// forwarder reenvía cada dato a "next_0"; accumulator retiene y emite al cerrar.
+// noCompaction deja todo en el WAL; compactAlways compacta apenas el WAL alcanza al snapshot.
+const (
+	noCompaction  = int64(1) << 40
+	compactAlways = int64(1)
+)
+
+// forwarder reenvía cada dato a "next_0".
 func forwarder(out *middleware.MockMiddleware) Config {
 	return Config{
 		Process: func(msg middleware.Message) ([]Output, error) {
@@ -35,6 +42,23 @@ func forwarder(out *middleware.MockMiddleware) Config {
 	}
 }
 
+// bytesState concatena los cuerpos recibidos; un cuerpo "bad" se rechaza.
+type bytesState struct{ all []byte }
+
+func (s *bytesState) Apply(_ messages.InnerMsgCode, body []byte) error {
+	if string(body) == "bad" {
+		return errors.New("bad body")
+	}
+	s.all = append(s.all, body...)
+	return nil
+}
+
+func (s *bytesState) Snapshot() ([]byte, error) {
+	return bytes.Clone(s.all), nil
+}
+
+// accumulator retiene los cuerpos en el WAL y los relee al cerrar; stateAccumulator los
+// acumula en un State que se compacta en snapshots.
 func accumulator(out *middleware.MockMiddleware) Config {
 	return Config{
 		Retain: true,
@@ -50,25 +74,50 @@ func accumulator(out *middleware.MockMiddleware) Config {
 	}
 }
 
+func stateAccumulator(out *middleware.MockMiddleware) Config {
+	return Config{
+		NewState: func(uint64) State { return &bytesState{} },
+		LoadState: func(_ uint64, snapshot []byte) (State, error) {
+			return &bytesState{all: bytes.Clone(snapshot)}, nil
+		},
+		FinishState: func(_ uint64, state State) ([]Output, error) {
+			all := bytes.Clone(state.(*bytesState).all)
+			slices.Sort(all)
+			return []Output{{Target: Target{Exchange: out, Key: "next_0"}, Code: dataCode, Body: all}}, nil
+		},
+	}
+}
+
 func init() {
 	checkLocks = true
 }
 
 func start(t *testing.T, dir string, batch int, kind func(*middleware.MockMiddleware) Config) *harness {
 	t.Helper()
-	return startWithInterval(t, dir, batch, time.Hour, kind)
+	return startWith(t, dir, batch, time.Hour, noCompaction, kind)
 }
 
 func startWithInterval(t *testing.T, dir string, batch int, interval time.Duration, kind func(*middleware.MockMiddleware) Config) *harness {
+	t.Helper()
+	return startWith(t, dir, batch, interval, noCompaction, kind)
+}
+
+func startCompacting(t *testing.T, dir string, batch int, kind func(*middleware.MockMiddleware) Config) *harness {
+	t.Helper()
+	return startWith(t, dir, batch, time.Hour, compactAlways, kind)
+}
+
+func startWith(t *testing.T, dir string, batch int, interval time.Duration, snapshotMinBytes int64, kind func(*middleware.MockMiddleware) Config) *harness {
 	t.Helper()
 	out := middleware.NewMockMiddleware()
 	config := kind(out)
 	config.Self = self
 	config.Persistence = nodeconfig.Persistence{
-		CommitBatchSize: batch,
-		CommitInterval:  interval,
-		StateDir:        dir,
-		TombstoneTTL:    time.Hour,
+		CommitBatchSize:  batch,
+		CommitInterval:   interval,
+		StateDir:         dir,
+		TombstoneTTL:     time.Hour,
+		SnapshotMinBytes: snapshotMinBytes,
 	}
 	config.Senders = func(uint64) []uint16 { return []uint16{senderA, senderB} }
 	config.Accepts = []messages.InnerMsgCode{dataCode}
