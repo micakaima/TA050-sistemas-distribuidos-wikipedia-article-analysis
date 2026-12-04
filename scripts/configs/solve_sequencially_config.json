@@ -1,5 +1,5 @@
 {
-  "inputDir": "./data/input/input_2",
-  "outputDir": "./data/expected_results/results_2",
+  "inputDir": "./data/input/input_0",
+  "outputDir": "./data/expected_results/results_0",
   "numRows": 25000
 }

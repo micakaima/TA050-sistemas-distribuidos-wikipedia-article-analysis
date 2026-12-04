@@ -39,7 +39,7 @@
         "storage_dir": "/app/storage/image_downloader",
         "storage_host_dir": "./data/storage/images",
         "storage_read": true,
-        "storage_write": true
+        "storage_write": false
     },
     "health_checking": {
         "monitored_types": ["gateway", "column_filter", "year_filter", "english_filter", "bio_filter", "image_downloader", "vocabulary_extractor", "shared_words_aggregator", "partial_top_aggregator", "year_splitter", "above_average_filter", "old_articles_averager", "q1_aggregator", "q2_aggregator", "q3_aggregator", "q4_aggregator", "q5_aggregator"],

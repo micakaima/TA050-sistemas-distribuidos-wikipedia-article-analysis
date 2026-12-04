@@ -3,7 +3,8 @@
         "client",
         "load_balancer",
         "gateway",
-        "rabbitmq"
+        "rabbitmq",
+        "health_checker_0"
     ],
     "kill_interval_sec": 10,
     "signal": "KILL"

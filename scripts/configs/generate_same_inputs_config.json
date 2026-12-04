@@ -4,7 +4,7 @@
   },
   "generation": {
     "num_clients": 3,
-    "en_files_sample_amount": 25,
-    "fr_files_sample_amount": 25
+    "en_files_sample_amount": 20,
+    "fr_files_sample_amount": 20
   }
 }
