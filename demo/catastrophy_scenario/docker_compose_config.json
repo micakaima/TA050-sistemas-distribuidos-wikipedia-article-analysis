@@ -53,7 +53,7 @@
         "max_missed_heartbeats": 3,
         "coordinator_timeout_sec": 4,
         "leader_dead_timeout_ms": 2500,
-        "initial_wait_time_sec": 10,
+        "initial_wait_time_sec": 5,
         "monitor_service_nodes": true,
         "show_heartbeat_logs": false
     },

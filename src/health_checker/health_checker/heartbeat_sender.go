@@ -130,6 +130,10 @@ func (s *HeartbeatSender) sendHeartbeatsLoop(target Target, nodeName string) {
 	}
 }
 
+// Envia un Heartbeat a un target.
+// Si el heartbeat falla, se invalida su addr para volver a resolverla en la siguiente
+// iteracion. Esto es porque docker puede reasignar y reutilizar direcciones IPs entre
+// nodos caidos.
 func (s *HeartbeatSender) beat(target *Target, nodeName string) bool {
 	if target.addr == nil {
 		addr, err := s.resolveAddr(nodeName)

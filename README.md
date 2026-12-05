@@ -141,3 +141,16 @@ Otros scripts que se pueden utilizar para comparar resultados son:
 
 El script `scripts/compare_all_outputs.py` internamente utiliza estos dos.
 
+
+## Storage de Imágenes
+
+Opcionalmente, se puede utilizar el siguiente comando para descargar de antemano las imágenes de la query 2 en un storage compartido por los nodos que hacen la descarga.
+```
+python3 scripts/seed_image_storage.py
+```
+
+Este script toma los archivos de input ubicados en `data/input` y descarga las imágenes llamando a la API, respetando los Retry-After que ésta pueda devolver. Las imágenes descargadas se encuentran en `data/storage/images`.
+
+Durante la demo, se descargaron las imágenes pertenecientes a sólo 2 archivos de input parquet de inglés y 2 de francés (`en=fr=2`). Aunque el sistema también funciona bien sin ninguna imagen en el storage.
+
+Existen variables de configuración que permiten al sistema dar la posibilidad de leer del storage (`storage_read`), y actualizarlo cuando se descarga correctamente una nueva imagen (`storage_write`). Para realizar las pruebas de tiempo y durante la demo, se configuró  `storage_write=false` así las ejecuciones son fair, teniendo en todas ellas las mismas imágenes dentro del storage.
